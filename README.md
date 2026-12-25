@@ -6,7 +6,7 @@ Saga adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sedan
 
 ![Saga menegur karena pindah ke YouTube](media/kesal.png)
 
-Karakternya orisinal. Namanya dari biji saga, biji merah kecil yang jadi hiasan rambutnya. Seluruh gambarnya SVG yang digerakkan kode, tanpa berkas model atau aset dari luar.
+Saga karakter orisinal. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat shader WebGL, tanpa Live2D.
 
 ## Cara kerja
 
@@ -18,7 +18,7 @@ suara / tulisanmu ────────────────────�
 
 - **Kapan bicara ditentukan kode, apa yang dikatakan ditentukan Claude.** Kegiatan harus menetap 20 detik dan ada jeda minimal 4 menit antar celetukan. Jadi dia tidak cerewet dan jatah Claude tidak terbuang.
 - **Otaknya tidak punya tangan.** Claude dijalankan tanpa alat apa pun, jadi judul jendela yang berisi perintah jahat tidak bisa menyentuh komputermu.
-- **Suara dibuat per kalimat secara serentak.** Kalimat pertama langsung diputar begitu siap. Di laptop pembuatnya, jawaban mulai terdengar sekitar 4 sampai 7 detik, tergantung jaringan.
+- **Jawaban dialirkan.** Begitu Claude selesai menulis kalimat pertama, teksnya tampil dan suaranya dibuat, sementara kalimat berikutnya masih ditulis. Di laptop pembuatnya kalimat pertama siap sekitar 1,2 detik; suara gratis Edge menambah 2,5 sampai 5 detik.
 - **Geraknya bertahap.** Mata bergerak dulu, kepala menyusul, rambut paling akhir. Bukaan mulut mengikuti keras suara.
 
 ## Menjalankan
@@ -31,12 +31,16 @@ Untuk mengatur nama panggilan, suara, jeda, atau daftar rahasia, salin `setelan.
 
 Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo ditulis tangan dan layar tidak dipakai.
 
+### Suara ElevenLabs (opsional)
+
+Lebih ekspresif dan cepat. Isi `ELEVENLABS_API_KEY` di `.env` dan id suaranya di `suara_elevenlabs` pada `setelan.json`. Kalau kosong atau jatahnya habis, Saga memakai suara Edge.
+
 ## Privasi
 
 | Data | Ke mana |
 |---|---|
 | Nama program, judul jendela, lama kegiatan | Claude, hanya saat Saga bicara |
-| Teks jawaban Saga | Layanan suara Microsoft Edge |
+| Teks jawaban Saga | ElevenLabs atau layanan suara Microsoft Edge |
 | Suaramu, kalau mik dipakai | Layanan pengenal suara milik browser |
 
 Isi layar dan ketikan tidak pernah dibaca, dan Saga tidak menyimpan catatan aktivitas. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.

@@ -149,8 +149,8 @@ class Aliran(unittest.IsolatedAsyncioTestCase):
         s.otak.pikir, s.suara.ucapkan, s.siarkan = pikir, ucapkan, siarkan
         await s.bicara("x")
         self.assertIn("ucap", saat_kalimat_pertama)
-        self.assertEqual([d["jenis"] for d in keluar], ["mikir", "ucap", "lanjut", "lanjut", "selesai"])
-        self.assertEqual([d["kalimat"] for d in keluar[1:-1]],
+        self.assertEqual([d["jenis"] for d in keluar], ["mikir", "tulis", "ucap", "lanjut", "lanjut", "selesai"])
+        self.assertEqual([d["kalimat"] for d in keluar[2:-1]],
                          ["Hah?", "Kamu masih di sini rupanya.", "Sana tidur."])
         self.assertEqual(keluar[1]["ekspresi"], "kesal")
 

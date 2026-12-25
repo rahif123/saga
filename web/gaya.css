@@ -1,11 +1,11 @@
 :root {
   --dinding: #cfdfd2; --lantai: #b7ccbb; --tinta: #17302f; --redup: #45605c;
-  --kertas: #fbf3e4; --saga: #b92f26; --garis: #17302f33;
+  --kertas: #fbf3e4; --saga: #5b459c; --garis: #17302f33;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--tinta);
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto auto; background: var(--dinding); }
+body { margin: 0; min-height: 100dvh; display: grid; grid-template: auto 1fr auto auto / minmax(0, 1fr); background: var(--dinding); }
 p { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { min-height: 44px; padding: 0 18px; border: 1px solid var(--garis); border-radius: 8px; background: var(--kertas); font-weight: 600; cursor: pointer; }
@@ -20,21 +20,34 @@ header { display: flex; flex-wrap: wrap; justify-content: space-between; align-i
 .lampu.nyala { background: var(--saga); }
 .alat { display: flex; gap: 8px; }
 
-main { display: grid; min-height: 380px; }
-#panggung { position: relative; overflow: hidden; display: grid; justify-items: center; align-items: end; min-height: 0; height: 100%; background: var(--dinding); }
-.jendela { position: absolute; left: 50%; top: 4%; height: 84%; aspect-ratio: 1; translate: -50% 0; border-radius: 50%; border: 10px solid var(--kertas); background: linear-gradient(#8ec5d6, #dcebdc); }
-.jendela[data-waktu=pagi] { background: linear-gradient(#9cc7d8, #f6d9a8); }
-.jendela[data-waktu=sore] { background: linear-gradient(#d9785a, #f3c777); }
-.jendela[data-waktu=malam] { background: radial-gradient(circle at 78% 24%, #f6e7bd 0 5%, transparent 5.6%), linear-gradient(#1b3350, #48637c); }
-#saga { position: absolute; inset: 0; display: grid; justify-items: center; }
-#saga svg { height: 100%; width: 100%; min-height: 0; display: block; }
-#ucapan { position: absolute; bottom: 20px; max-width: min(640px, calc(100% - 32px)); padding: 14px 20px; border-radius: 10px; background: var(--tinta); color: #fffaf0; font-size: 1.2rem; line-height: 1.45; text-wrap: pretty; }
-#ucapan.mikir { color: #b9cfca; }
-#ucapan.galat { background: #7f1d18; }
+main { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 420px; }
+#panggung { position: relative; overflow: hidden; display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); min-height: 0; height: 100%; background: var(--dinding); }
+.adegan { position: relative; display: grid; place-items: end center; min-height: 0; margin-bottom: -26px; container-type: size; }
+.jendela { position: absolute; left: 50%; bottom: 5%; height: min(88%, 92cqw); aspect-ratio: 1; translate: -50% 0; border-radius: 50%; border: 9px solid #f8f4ef; background: linear-gradient(#7fb2cc, #c5dde0); }
+.jendela[data-waktu=pagi] { background: linear-gradient(#86b3cf, #f3cfa4); }
+.jendela[data-waktu=sore] { background: linear-gradient(#5d5c8f, #e79a72); }
+.jendela[data-waktu=malam] { background: linear-gradient(#364a69, #62749a); }
+#saga { position: absolute; left: 50%; bottom: 0; height: min(100cqh, 112cqw); aspect-ratio: 960 / 776; translate: -50% 0; }
+#saga canvas, #saga img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.dekor { position: absolute; bottom: 62%; width: min(9cqh, 11cqw); margin: 0; opacity: 0; scale: .6; transition: opacity .18s, scale .28s cubic-bezier(.2, 1.6, .4, 1); fill: none; stroke: #f0626c; stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; }
+.dekor.kesal { left: calc(50% - min(47cqh, 44cqw)); }
+.dekor.malu, .dekor.kaget, .dekor.ngantuk { right: calc(50% - min(50cqh, 47cqw)); }
+.dekor.malu { width: min(12cqh, 14cqw); stroke: #5c6a86; stroke-width: 3; }
+.dekor.malu .isi { fill: #eeedf5; stroke: none; }
+.dekor.kaget { stroke: #eeedf5; }
+.dekor.ngantuk { width: auto; color: #eeedf5; font: 700 min(7cqh, 8cqw)/1 "Segoe UI", sans-serif; }
+.dekor.ngantuk b { font-size: 1.3em; }
+#saga[data-dekor=kesal] ~ .kesal, #saga[data-dekor=malu] ~ .malu, #saga[data-dekor=kaget] ~ .kaget, #saga[data-dekor=ngantuk] ~ .ngantuk { opacity: 1; scale: 1; }
+
+.dialog { position: relative; z-index: 1; width: min(860px, calc(100% - 32px)); margin: 0 auto 20px; padding: 24px 28px 18px; border: 3px solid #a48be0; border-radius: 16px; background: #26243a; color: #f7f5ff; }
+.nama { position: absolute; left: 18px; top: -20px; padding: 5px 18px 6px; border: 3px solid #a48be0; border-radius: 999px; background: #55428f; color: #fff; font-weight: 700; line-height: 1.2; }
+#ucapan { min-height: 2.9em; font-size: 1.2rem; line-height: 1.45; text-wrap: pretty; }
+#ucapan.mikir { color: #bdb6dc; }
+#ucapan.galat { color: #ffb9b4; }
 
 form { display: flex; align-items: end; gap: 12px; padding: 16px 24px 20px; background: var(--lantai); }
 #mik { background: var(--saga); color: #fff; min-width: 128px; }
-#mik:hover { background: #9d251d; }
+#mik:hover { background: #49367f; }
 #mik[aria-pressed=true] { background: var(--tinta); }
 .terus { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; }
 .terus input { width: 20px; height: 20px; accent-color: var(--saga); }
@@ -51,16 +64,19 @@ dialog h1 { margin: 0 0 8px; font-size: 2.5rem; line-height: 1; color: var(--sag
 dialog ul { padding-left: 20px; margin: 20px 0 24px; line-height: 1.5; color: var(--redup); }
 dialog li + li { margin-top: 8px; }
 dialog button { background: var(--saga); color: #fff; width: 100%; }
-dialog button:hover { background: #9d251d; }
+dialog button:hover { background: #49367f; }
 
 body.mini { display: block; height: 100dvh; min-height: 0; }
-body.mini #ucapan { font-size: .95rem; padding: 10px 14px; bottom: 10px; }
+body.mini .dialog { margin-bottom: 8px; width: calc(100% - 16px); padding: 18px 14px 10px; border-width: 2px; border-radius: 12px; }
+body.mini .nama { top: -15px; left: 12px; padding: 2px 12px 3px; border-width: 2px; font-size: .85rem; }
+body.mini #ucapan { font-size: .92rem; max-height: 5.8em; overflow: auto; }
 
 @media (max-width: 640px) {
   header { padding: 12px 16px; }
   form { flex-wrap: wrap; padding: 12px 16px 16px; }
   .tulis { order: 1; flex-basis: 60%; }
   form [type=submit] { order: 2; }
-  .jendela { height: auto; width: 88%; top: 12%; }
+  .dialog { padding: 22px 18px 14px; margin-bottom: 14px; }
   #ucapan { font-size: 1.05rem; }
 }
+@media (prefers-reduced-motion: reduce) { .dekor { transition: opacity .1s; scale: 1; } }

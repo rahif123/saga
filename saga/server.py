@@ -29,7 +29,7 @@ def baca_setelan():
 class Saga:
     def __init__(self, setelan):
         self.s = setelan
-        self.otak = Otak(setelan["model"], setelan["nama_pengguna"])
+        self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"])
         self.suara = Suara(setelan)
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"])
         self.klien = set()
@@ -47,7 +47,7 @@ class Saga:
                 self.klien.discard(ws)
 
     def status(self):
-        return {"jenis": "layar", "memantau": self.memantau,
+        return {"jenis": "layar", "nama": self.s["nama_karakter"], "memantau": self.memantau,
                 "aktivitas": self.aktivitas.untuk_layar() if self.aktivitas else None,
                 "lama": int(self.pengamat.lama())}
 
@@ -82,6 +82,8 @@ class Saga:
             pertama = True
             while (isi := await antre.get()) is not None:
                 ekspresi, k, t = isi
+                if pertama:             # teks dan raut muka tidak perlu menunggu suara
+                    await self.siarkan({"jenis": "tulis", "ekspresi": ekspresi, "kalimat": k})
                 mp3 = await t
                 if pertama:
                     print(f"[jeda] mulai bicara setelah {time.perf_counter() - t0:.1f} dtk")

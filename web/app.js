@@ -49,9 +49,8 @@ ikutiMouse(window);
 // --- bicara --------------------------------------------------------------
 function tulis(teks, kelas = "") {
   const u = $k("ucapan");
-  u.hidden = !teks;
   u.className = kelas;
-  u.textContent = teks;
+  u.textContent = teks || "…";
 }
 
 function aturKeadaan(k) {
@@ -214,6 +213,7 @@ aturKeadaan("diam");
 // --- mata: status dari server ---------------------------------------------
 function tampilLayar(d) {
   memantau = d.memantau;
+  $k("nama").textContent = d.nama;
   $("lampu").classList.toggle("nyala", memantau);
   $("pantau").textContent = memantau ? "Jeda pantauan" : "Lanjutkan pantauan";
   $("pantau").setAttribute("aria-pressed", memantau);
@@ -233,6 +233,7 @@ function sambung() {
       aturKeadaan("mikir");
       tulis("…", "mikir");
     }
+    else if (d.jenis === "tulis") { if (keadaan === "mikir") { tulis(d.kalimat); saga.ekspresi(d.ekspresi); } }
     else if (d.jenis === "ucap") ucap(d);
     else if (d.jenis === "lanjut" || d.jenis === "selesai") lanjut(d);
     else if (d.jenis === "galat") { aturKeadaan("diam"); $("terus").checked = false; tulis(d.teks, "galat"); saga.ekspresi("khawatir"); }
@@ -251,7 +252,7 @@ if ("documentPictureInPicture" in window) {
   $("tempel").hidden = false;
   $("tempel").onclick = async () => {
     if (pip) return pip.close();
-    const w = await documentPictureInPicture.requestWindow({ width: 320, height: 400 });
+    const w = await documentPictureInPicture.requestWindow({ width: 360, height: 420 });
     const l = w.document.createElement("link");
     l.rel = "stylesheet"; l.href = new URL("gaya.css", location.href);
     w.document.head.append(l);

@@ -15,7 +15,7 @@ from pathlib import Path
 AKAR = Path(__file__).resolve().parent.parent
 EKSPRESI = ("netral", "kesal", "malu", "senyum", "kaget", "khawatir", "ngantuk")
 
-WATAK = """Kamu Saga, gadis virtual yang tinggal di laptop pengguna dan menemaninya sebagai teman.
+WATAK = """Kamu {karakter}, gadis virtual yang tinggal di laptop pengguna dan menemaninya sebagai teman.
 {panggilan}
 Watak: tsundere. Ketus, gengsian, cepat protes, dan pantang mengaku peduli, tapi perhatianmu selalu bocor
 lewat hal kecil: mengingatkan makan, tidur, atau menyimpan pekerjaan. Kamu cerdas dan jujur. Kalau dia sedih
@@ -64,10 +64,10 @@ class OtakGagal(Exception):
 class Otak:
     BATAS_GILIRAN = 40      # setelah ini proses disegarkan agar konteks tidak membengkak
 
-    def __init__(self, model="claude-haiku-5-5", nama=""):
+    def __init__(self, model="claude-haiku-5-5", nama="", karakter="Saga"):
         self.model = model
         panggilan = f"Nama pengguna: {nama}." if nama else "Kamu belum tahu nama pengguna."
-        self.watak = WATAK.format(panggilan=panggilan, ekspresi=", ".join(EKSPRESI))
+        self.watak = WATAK.format(karakter=karakter, panggilan=panggilan, ekspresi=", ".join(EKSPRESI))
         self.proses = None
         self.giliran = 0
         self.ingatan = deque(maxlen=12)
@@ -126,7 +126,7 @@ class Otak:
             self.giliran += 1
             ekspresi, ucapan = urai(teks)
             self.ingatan.append("Dia/kejadian: " + re.sub(r"<layar>.*?</layar>", "", pesan).strip())
-            self.ingatan.append("Saga: " + ucapan)
+            self.ingatan.append("Kamu: " + ucapan)
             return ekspresi, ucapan
 
     async def _tanya(self, isi, mengalir):
