@@ -417,6 +417,35 @@ def layar_penuh():
         r.left, r.top, r.right, r.bottom) == (0, 0, U.GetSystemMetrics(0), U.GetSystemMetrics(1))
 
 
+def urai_pintasan(teks):
+    """'ctrl+alt+t' -> (pengubah, kode tombol); None bila tidak dikenal."""
+    *pengubah, tombol = [x.strip().lower() for x in teks.split("+")]
+    nilai = {"alt": 1, "ctrl": 2, "shift": 4, "win": 8}
+    if not pengubah or any(p not in nilai for p in pengubah):
+        return None
+    if len(tombol) == 1 and tombol.isascii() and tombol.isalnum():
+        kode = ord(tombol.upper())
+    elif tombol[:1] == "f" and tombol[1:].isdigit() and 1 <= int(tombol[1:]) <= 12:
+        kode = 0x6F + int(tombol[1:])
+    else:
+        return None
+    return sum({nilai[p] for p in pengubah}) | 0x4000, kode
+
+
+def tombol_cepat(teks, antre, berhasil=lambda: None):
+    """Tombol yang berlaku di mana pun, termasuk saat main game. Hanya kombinasi ini yang diterima, bukan semua ketikan."""
+    kombinasi = teks and urai_pintasan(teks)
+    if not kombinasi or not U.RegisterHotKey(None, 1, *kombinasi):
+        if teks:
+            print(f"[pojok] tombol cepat {teks} tidak bisa dipakai; mungkin sudah dipakai program lain")
+        return
+    berhasil()
+    pesan = wintypes.MSG()
+    while U.GetMessageW(ctypes.byref(pesan), None, 0, 0) > 0:
+        if pesan.message == 0x312:
+            antre.put({"jenis": "pintasan"})
+
+
 def fokus_sendiri():
     pid = wintypes.DWORD()
     U.GetWindowThreadProcessId(U.GetForegroundWindow(), ctypes.byref(pid))
@@ -450,7 +479,7 @@ class Pojok:
         self.balon_sampai = 0
         self.balon = ("", "", "")
         self.berakhir = True
-        self.memantau = True
+        self.memantau, self.fokus, self.pintasan = True, 0, ""
         self.mik = ""                   # "", menyiapkan, mengunduh, siap, bicara
         self.mik_gagal = self.berbunyi = False
         self.terdengar = ""
@@ -533,11 +562,13 @@ class Pojok:
     def menu(self, e):
         m = tk.Menu(self.akar, tearoff=0, font=("Segoe UI", 10))
         m.add_command(label="Tulis ke Tsumii", command=self.tulis)
-        m.add_command(label="Berhenti mendengarkan" if self.mik else "Dengarkan aku (mik)",
-                      command=lambda: self.s.kirim(jenis="telinga", nyala=not self.mik))
+        m.add_command(label="Berhenti mendengarkan" if self.mik else "Dengarkan aku (mik)", accelerator=self.pintasan, command=self.alih_mik)
         if self.mik_gagal:
             m.add_command(label="Mik lewat jendela Edge", command=lambda: self.s.kirim(jenis="panel"))
         m.add_command(label="Lihat layarku", command=lambda: self.s.kirim(jenis="tanya", teks="Coba lihat layarku. Menurutmu gimana?"))
+        m.add_command(label=f"Hentikan fokus (sisa {self.fokus} menit)" if self.fokus else "Temani fokus 25 menit",
+                      command=lambda: self.s.kirim(jenis="fokus", menit=0 if self.fokus else 25))
+        m.add_command(label="Ingatan dan pengingat", command=lambda: self.s.kirim(jenis="ingatan"))
         m.add_separator()
         m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
         u = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
@@ -554,6 +585,51 @@ class Pojok:
         m.tk_popup(e.x_root, e.y_root)
         m.grab_release()
         self.akar.after(30, self.kembalikan_fokus)
+
+    def alih_mik(self):
+        self.s.kirim(jenis="telinga", nyala=not self.mik)
+
+    def buka_ingatan(self, d):
+        """Jendela kecil berisi semua yang dia ingat; tiap baris bisa dihapus."""
+        j = getattr(self, "buku", None)
+        if not (j and j.winfo_exists()):
+            j = self.buku = tk.Toplevel(self.akar, bg="#262438", padx=18, pady=14)
+            j.title("Tsumii · ingatan")
+            j.geometry(f"560x480+{(self.area[2] - 560) // 2}+{(self.area[3] - 480) // 2}")
+            j.minsize(420, 240)
+        for w in j.winfo_children():
+            w.destroy()
+        kanvas = tk.Canvas(j, bg="#262438", highlightthickness=0)
+        gulir = tk.Scrollbar(j, command=kanvas.yview)
+        isi = tk.Frame(kanvas, bg="#262438")
+        kanvas.configure(yscrollcommand=gulir.set)
+        kanvas.pack(fill="both", expand=True)
+        bingkai = kanvas.create_window(0, 0, window=isi, anchor="nw")
+
+        def sesuaikan(_):
+            kanvas.configure(scrollregion=kanvas.bbox("all"))
+            if isi.winfo_reqheight() > kanvas.winfo_height() > 1:
+                gulir.pack(side="right", fill="y", before=kanvas)
+            else:
+                gulir.pack_forget()
+        isi.bind("<Configure>", sesuaikan)
+        kanvas.bind("<Configure>", lambda e: kanvas.itemconfigure(bingkai, width=e.width))
+        j.bind("<MouseWheel>", lambda e: gulir.winfo_ismapped() and kanvas.yview_scroll(-e.delta // 120, "units"))
+        j.bind("<Escape>", lambda _: j.destroy())
+        for judul, apa, kosong in (("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
+                                   ("Yang kuingat tentangmu", "catatan", "Belum ada. Ceritakan sesuatu tentang dirimu.")):
+            tk.Label(isi, text=judul, bg="#262438", fg="#c3b6ee", font=("Segoe UI Semibold", 12)).pack(anchor="w", pady=(4, 6))
+            for x in d[apa] or [None]:
+                baris = tk.Frame(isi, bg="#262438")
+                baris.pack(fill="x", pady=2)
+                teks = kosong if x is None else x["teks"] if apa == "catatan" else f"{x['kapan'][8:10]}/{x['kapan'][5:7]} {x['kapan'][11:16].replace(':', '.')}  {x['teks']}"
+                if x:
+                    tk.Button(baris, text="Hapus", relief="flat", bg="#3a3656", fg="#ffffff", activebackground="#a78be0", font=("Segoe UI", 9), cursor="hand2",
+                              command=lambda x=x, apa=apa: self.s.kirim(jenis="hapus", apa=apa, id=x["id"])).pack(side="right", padx=(10, 6))
+                tk.Label(baris, text=teks, bg="#262438", fg="#ffffff" if x else "#a9a6bd", font=("Segoe UI", 11), wraplength=400, justify="left").pack(side="left", anchor="w")
+            tk.Frame(isi, bg="#262438", height=12).pack()
+        j.lift()
+        j.focus_force()
 
     def alih_pantau(self):
         self.memantau = not self.memantau
@@ -630,7 +706,11 @@ class Pojok:
         elif jenis == "tamat":
             self.akar.destroy()
         elif jenis == "layar":
-            self.memantau = d.get("memantau", self.memantau)
+            self.memantau, self.fokus = d.get("memantau", self.memantau), d.get("fokus", 0)
+        elif jenis == "ingatan":
+            self.buka_ingatan(d)
+        elif jenis == "pintasan":
+            self.alih_mik()
         elif jenis == "terdengar":
             self.terdengar = d["teks"]
         elif jenis == "melihat":
@@ -755,6 +835,8 @@ class Pojok:
 
     def jalan(self):
         self.s.start()
+        kombinasi = os.environ.get("SAGA_PINTASAN", "")
+        threading.Thread(target=tombol_cepat, args=(kombinasi, self.s.masuk, lambda: setattr(self, "pintasan", kombinasi.title())), daemon=True).start()
         self.detak()
         self.tampilkan()
         self.akar.mainloop()

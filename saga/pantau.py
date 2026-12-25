@@ -1,11 +1,12 @@
 """Mata Tsumii: membaca jendela yang sedang aktif di Windows.
 
-Yang dibaca hanya nama program, judul jendela, dan lama diam. Tidak ada
-tangkapan layar, ketikan, atau isi berkas. Judul disaring di sini, sebelum
+Yang dibaca terus-menerus hanya nama program, judul jendela, dan lama diam, bukan
+ketikan atau isi berkas. Potret jendela hanya diambil saat pengguna memintanya. Judul disaring di sini, sebelum
 bagian lain (termasuk Claude) sempat melihatnya.
 """
 import ctypes
 import io
+import math
 import re
 import struct
 import random
@@ -218,6 +219,35 @@ PEMBUKA = (
     "Beri dia tantangan kecil yang sehat, misalnya meregangkan badan atau minum.",
     "Tanyakan pilihan konyol: dua hal, dia harus pilih satu.",
 )
+
+
+class Fokus:
+    """Menemani bekerja sekian menit: diam, kecuali dia kabur ke hiburan."""
+    TENGGANG = 15           # detik di hiburan sebelum ditegur
+    JARAK = 120             # jarak terpendek antara dua teguran
+
+    def __init__(self, menit, kerja="", jam=time.monotonic):
+        self.jam, self.kerja, self.menit = jam, kerja, menit
+        self.sampai = jam() + menit * 60
+        self.kabur_sejak, self.tegur_lalu, self.kabur = None, -1e9, 0
+
+    def sisa(self):
+        return max(0, math.ceil((self.sampai - self.jam()) / 60))
+
+    def amati(self, kategori):
+        """'selesai', 'tegur', atau None. Jawabannya berulang sampai sudah_ditegur() dipanggil atau fokusnya dihentikan."""
+        t = self.jam()
+        if t >= self.sampai:
+            return "selesai"
+        if kategori not in Pengamat.SANTAI:
+            self.kabur_sejak = None
+            return None
+        self.kabur_sejak = self.kabur_sejak if self.kabur_sejak is not None else t
+        return "tegur" if t - self.kabur_sejak >= self.TENGGANG and t - self.tegur_lalu >= self.JARAK else None
+
+    def sudah_ditegur(self):
+        self.tegur_lalu = self.jam()
+        self.kabur += 1
 
 
 class Pengamat:

@@ -2,6 +2,7 @@
   "nama_karakter": "Tsumii",
   "tampilan": "pojok",
   "model_telinga": "small",
+  "pintasan_mik": "ctrl+alt+t",
   "nama_pengguna": "",
   "model": "claude-haiku-5-5",
   "suara_elevenlabs": "",

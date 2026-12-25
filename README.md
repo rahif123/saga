@@ -33,8 +33,11 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 |---|---|
 | Klik badannya | Menulis ke Tsumii, atau memotong ucapannya |
 | Geser | Memindahkannya sepanjang tepi bawah layar |
-| Klik kanan, lalu **Dengarkan aku** | Mengobrol lewat suara |
+| Klik kanan, lalu **Dengarkan aku**, atau `Ctrl+Alt+T` di mana pun | Mengobrol lewat suara |
 | Bilang atau tulis "lihat layarku" | Dia melihat jendela yang sedang terbuka, lalu mengomentari atau membantu |
+| "ingetin aku makan jam 7 malam" | Dia mengingatkan, dan mengomel sampai tiga kali kalau diabaikan |
+| "temenin aku ngerjain laporan 25 menit" | Mode fokus: dia diam, kecuali kamu kabur ke hiburan |
+| Klik kanan, lalu **Ingatan dan pengingat** | Melihat dan menghapus semua yang dia ingat |
 | Klik kanan | Jeda pantauan, ukuran, pindah sisi, tidurkan |
 
 Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.
@@ -42,6 +45,8 @@ Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film 
 **Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Dia memiringkan kepala saat menangkap suaramu, dan telinganya ditutup selagi dia sendiri bicara. Mik selalu mati saat Tsumii baru dinyalakan.
 
 **Melihat hanya saat diminta.** Sehari-hari Tsumii cuma tahu nama program dan judul jendela. Kalau kamu menyuruhnya melihat layar, satu potret jendela terdepan dikirim ke Claude; jendela lain tidak ikut, gambarnya tidak disimpan ke disk, dan aplikasi yang dirahasiakan ditolak.
+
+**Ingatan yang tidak bisa dititipi orang lain.** Claude tidak menulis ke ingatan secara langsung. Dia mengusulkan lewat baris seperti `@pengingat 19:00 | makan malam`, lalu kode biasa yang memeriksa dan menyimpannya di `.ingatan.json`. Usulan hanya diterima dari ucapanmu; jawaban atas potret layar atau judul jendela tidak bisa mengubah ingatan, dan kata sandi ditolak. Kalau dia mengaku akan mengingatkan tanpa benar-benar mencatat, programnya memberi tahu kamu. Pengingat tetap berbunyi walau Claude sedang tidak bisa dihubungi, asalkan laptopnya menyala.
 
 Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
 

@@ -14,6 +14,7 @@ from datetime import datetime
 from aiohttp import WSMsgType, web
 
 from . import pantau
+from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
 from .suara import Suara, baca_env, kalimat_jadi
@@ -36,8 +37,10 @@ def baca_setelan():
 class Tsumii:
     def __init__(self, setelan):
         self.s = setelan
+        self.buku = Ingatan(AKAR / os.environ.get("SAGA_INGATAN", ".ingatan.json"))
         self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"],
-                         setelan["bahasa_suara"])
+                         setelan["bahasa_suara"], self.buku)
+        self.fokus = None
         self.suara = Suara(setelan)
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
         self.klien = set()
@@ -60,7 +63,8 @@ class Tsumii:
 
     async def munculkan_badan(self):
         self.badan = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "saga.pojok", cwd=AKAR, env={**os.environ, **HEMAT, "SAGA_PORT": str(PORT)},
+            sys.executable, "-m", "saga.pojok", cwd=AKAR, env={**os.environ, **HEMAT, "SAGA_PORT": str(PORT),
+                                                             "SAGA_PINTASAN": self.s["pintasan_mik"]},
             creationflags=0x08000000)
         self.job = ikat_umur(self.badan.pid)
 
@@ -131,9 +135,38 @@ class Tsumii:
     def status(self):
         return {"jenis": "layar", "nama": self.s["nama_karakter"], "memantau": self.memantau,
                 "aktivitas": self.aktivitas.untuk_layar() if self.aktivitas else None,
-                "lama": int(self.pengamat.lama())}
+                "lama": int(self.pengamat.lama()), "fokus": self.fokus.sisa() if self.fokus else 0}
 
-    async def bicara(self, pesan, bergumam=False, lihat=False):
+    def mulai_fokus(self, menit, kerja=""):
+        self.fokus = pantau.Fokus(menit, kerja[:80]) if menit else None
+
+    def turuti(self, teks, pesan):
+        """Jalankan usulan Claude yang lolos pemeriksaan; kembalikan kalimat konfirmasi untuk ditampilkan."""
+        kabar, diingatkan = [], False
+        for perintah, isi in usulan(teks):
+            if perintah == "ingat":
+                self.buku.catat(isi)
+            elif perintah == "lupa":
+                kabar.append("Sudah kulupakan." if self.buku.lupakan(isi, pesan) else
+                             "Belum ada yang kuhapus. Cek lewat klik kanan, Ingatan dan pengingat.")
+            elif perintah == "pengingat":
+                waktu, _, hal = isi.partition("|")
+                if k := self.buku.ingatkan(waktu, hal):
+                    kabar.append(k)
+                    diingatkan = True
+            elif perintah == "fokus":
+                menit = re.match(r"\d{1,3}", isi)
+                if menit and 1 <= int(menit[0]) <= 240:
+                    self.mulai_fokus(int(menit[0]), isi.partition("|")[2].strip())
+                    kabar.append(f"Mode fokus {menit[0]} menit dimulai")
+                elif re.match(r"berhenti|selesai|stop", isi, re.I) and self.fokus:
+                    self.mulai_fokus(0)
+                    kabar.append("Mode fokus dihentikan")
+        if MINTA_DIINGATKAN.search(pesan) and not diingatkan and "?" not in teks:
+            kabar.append("Pengingatnya belum tercatat. Sebutkan jamnya, misalnya: ingetin aku makan jam 7 malam.")
+        return ". ".join(kabar)
+
+    async def bicara(self, pesan, bergumam=False, lihat=False, sesudah=None, cadangan=""):
         await self.siarkan({"jenis": "mikir", "pengguna": bergumam})
         pilihan = [g for g in self.suara.gumam.get(self.suara.sumber, ()) if g is not self.gumam_lalu]
         if bergumam and pilihan:
@@ -148,7 +181,7 @@ class Tsumii:
             print(f"[lihat] {f'{len(gambar) // 1024} KB' if gambar else alasan}")
             pesan += "\n(Potret jendelanya terlampir.)" if gambar else f"\n(Tidak ada potret: {alasan}. Katakan itu.)"
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
-                              int(self.pengamat.lama() / 60), datetime.now().strftime("%H:%M"))
+                              int(self.pengamat.lama() / 60), f"{datetime.now():%H:%M, tanggal %Y-%m-%d} ({HARI[datetime.now().weekday()]})")
         self.nomor += 1
         nomor, t0 = self.nomor, time.perf_counter()
         self.suara.siapkan()
@@ -169,6 +202,7 @@ class Tsumii:
         def olah(teks, selesai=False):
             """Begitu satu kalimat utuh, suaranya langsung dibuat."""
             nonlocal diproses
+            teks = tanpa_perintah(teks)
             if self.s["bahasa_suara"] == "ja":
                 jadi, terpakai = baris_jadi(teks[diproses:], selesai)
                 diproses += terpakai
@@ -215,26 +249,70 @@ class Tsumii:
                                   **({"gambar": gambar} if gambar else {}))
             if mentah:
                 olah(mentah[-1], selesai=True)
+                # Potret layar bisa memuat tulisan siapa pun, jadi jawabannya tidak boleh mengubah ingatan.
+                kabar = self.turuti(mentah[-1], pesan) if bergumam and not gambar else ""
+                if kabar:
+                    antre.put_nowait((urai(mentah[-1])[0], kabar, kabar, asyncio.sleep(0)))
+                    await self.siarkan(self.status())
             antre.put_nowait(None)
             await pengirim
             self.pengamat.catat_bicara()
+            if sesudah:
+                sesudah()
         except OtakGagal as e:
+            if cadangan:            # pengingat tetap harus sampai walau Claude sedang tidak bisa dihubungi
+                print(f"[otak] {e}")
+                await self.siarkan({"jenis": "ucap", "id": nomor, "ekspresi": "kesal", "kalimat": cadangan, "asli": None, "audio": None})
+                await self.siarkan({"jenis": "selesai", "id": nomor})
+                sesudah()
+                return
             await self.siarkan({"jenis": "galat", "teks": str(e)})
         finally:
             for t in (pengirim, *semua):
                 t.cancel()
 
-    def mulai_bicara(self, pesan, dari_pengguna=False, lihat=False):
-        """Pertanyaan pengguna memotong ucapan yang berjalan; celetukan mengalah."""
+    def mulai_bicara(self, pesan, dari_pengguna=False, lihat=False, **lain):
+        """Pertanyaan pengguna memotong ucapan yang berjalan; celetukan mengalah (hasilnya False)."""
         if dari_pengguna:
             self.pengamat.catat_dijawab()
+            self.buku.ditanggapi()
         if self.tugas and not self.tugas.done():
             if not dari_pengguna:
-                return
+                return False
             self.tugas.cancel()
         elif self.didengar and not dari_pengguna:
+            return False
+        self.tugas = asyncio.create_task(self.bicara(pesan, bergumam=dari_pengguna, lihat=lihat, **lain))
+        return True
+
+    def periksa_waktu(self):
+        """Tiap detik: pengingat lebih dulu, lalu mode fokus."""
+        p = self.buku.jatuh_tempo()
+        if p and not (p["kali"] and pantau.lama_diam() > 300):      # mengomel ke kursi kosong tidak ada gunanya
+            self.mulai_bicara(f"<kejadian>{self.buku.kalimat_pengingat(p)}</kejadian>",
+                              sesudah=lambda: self.buku.sudah_disebut(p["id"]), cadangan=f"Waktunya: {p['teks']}!")
             return
-        self.tugas = asyncio.create_task(self.bicara(pesan, bergumam=dari_pengguna, lihat=lihat))
+        f = self.fokus
+        hasil = f and f.amati(self.aktivitas.kategori if self.memantau and self.aktivitas else "")
+        kerja = f" ({f.kerja})" if f and f.kerja else ""
+        if hasil == "selesai" and self.mulai_bicara(
+                f"<kejadian>Sesi fokus {f.menit} menit{kerja} selesai. Dia sempat kabur ke hiburan {f.kabur} kali. "
+                "Akui usahanya dengan gayamu, lalu suruh istirahat sebentar.</kejadian>", cadangan="Waktu fokusnya habis. Istirahat dulu!",
+                sesudah=lambda: None):
+            self.fokus = None
+        elif hasil == "tegur" and self.mulai_bicara(
+                f"<kejadian>Dia sedang dalam mode fokus{kerja}, sisa {f.sisa()} menit, tapi malah {self.aktivitas.kategori} di "
+                f"{self.aktivitas.program}. Tegur singkat supaya dia kembali.</kejadian>"):
+            f.sudah_ditegur()
+
+    async def jaga_waktu(self):
+        while True:
+            await asyncio.sleep(1)
+            if self.klien:
+                try:
+                    self.periksa_waktu()
+                except Exception as e:
+                    print(f"[waktu] {type(e).__name__}: {e}")
 
     def lihat(self):
         """Satu kedipan: perbarui aktivitas, kembalikan alasan berkomentar bila ada."""
@@ -259,7 +337,7 @@ class Tsumii:
                 print(f"[pantau] {type(e).__name__}: {e}")
                 continue
             await self.siarkan(self.status())
-            if alasan:
+            if alasan and not self.fokus:
                 self.mulai_bicara(f"<kejadian>{alasan}</kejadian>")
 
 
@@ -299,6 +377,16 @@ async def ws_masuk(req):
                 saga.mulai_bicara(f"Dia berkata: {teks}", dari_pengguna=True, lihat=pantau.minta_dilihat(teks))
             elif jenis == "subtitel":
                 await saga.tampilkan_subtitel(" ".join(str(d.get("teks", "")).split())[:300])
+            elif jenis == "fokus":
+                menit = d.get("menit")
+                saga.mulai_fokus(menit if isinstance(menit, int) and 0 < menit <= 240 else 0)
+                await saga.siarkan(saga.status())
+                saga.mulai_bicara(f"<kejadian>Dia baru {f'menyalakan mode fokus {menit} menit. Semangati' if saga.fokus else 'menghentikan mode fokus. Tanggapi'}"
+                                  " sangat singkat.</kejadian>")
+            elif jenis in ("ingatan", "hapus"):
+                if jenis == "hapus":
+                    saga.buku.hapus(d.get("apa"), d.get("id"))
+                await ws.send_json({"jenis": "ingatan", "catatan": saga.buku.d["catatan"], "pengingat": saga.buku.d["pengingat"]})
             elif jenis == "potong":
                 await saga.potong()
             elif jenis == "telinga":
@@ -339,6 +427,7 @@ def buat_app(setelan=None, pantau_nyala=True):
 
     async def hidup(_):
         t = asyncio.create_task(saga.pantau_terus()) if pantau_nyala else None
+        waktu = asyncio.create_task(saga.jaga_waktu()) if pantau_nyala else None
 
         async def pemanasan():
             try:
@@ -353,7 +442,7 @@ def buat_app(setelan=None, pantau_nyala=True):
         elif pantau_nyala:
             asyncio.get_running_loop().call_later(1, buka_halaman)
         yield
-        for x in (t, panas):
+        for x in (t, waktu, panas):
             if x:
                 x.cancel()
         if saga.otak.penyegar:
