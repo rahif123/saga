@@ -27,9 +27,11 @@ suara / tulisanmu ────────────────────�
 
 Butuh Windows, Python 3.12 ke atas, Chrome atau Edge, dan [Claude Code](https://claude.com/claude-code) yang sudah login.
 
-Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, seperti VTuber.
+Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, seperti VTuber. Klik kanan lalu pilih **Jadi chibi** kalau kamu mau dia kecil dan berjalan-jalan di tepi bawah layar.
 
 ![Beberapa pose Tsumii di pojok layar](media/pojok.png)
+
+![Tsumii versi chibi berjalan, berlari, duduk, tidur, dan diangkat](media/chibi.png)
 
 | Lakukan | Hasilnya |
 |---|---|
@@ -40,6 +42,9 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | "ingetin aku makan jam 7 malam" | Dia mengingatkan, dan mengomel sampai tiga kali kalau diabaikan |
 | "temenin aku ngerjain laporan 25 menit" | Mode fokus: dia diam, kecuali kamu kabur ke hiburan |
 | Klik kanan, lalu **Ingatan dan pengingat** | Melihat dan menghapus semua yang dia ingat |
+| Klik kanan, lalu **Jadi chibi** atau **Jadi ukuran penuh** | Mengganti bentuk badannya |
+| Klik kanan, lalu **Diam di tempat** | Menghentikan chibi yang keluyuran; selama sesi fokus dia duduk sendiri |
+| Seret chibi, lalu lepaskan | Mengangkat dan menjatuhkannya; dia akan protes |
 | Klik kanan | Jeda pantauan, ukuran, pindah sisi, tidurkan |
 
 Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.

@@ -11,7 +11,7 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import pantau, pojok, server, telinga
+from saga import chibi, pantau, pojok, server, telinga
 from saga.ingatan import Ingatan, baca_waktu, tanpa_perintah, usulan
 from saga.suara import Suara, kalimat_jadi
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
@@ -626,6 +626,84 @@ class Keamanan(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(d["memantau"])
         self.assertIsNone(d["aktivitas"])
         await ws.close()
+
+
+class UjiChibi(unittest.TestCase):
+    def jalankan(self, g, detik, dt=1 / 30):
+        for _ in range(int(detik / dt)):
+            yield g.langkah(dt)
+
+    def test_keluyuran_tanpa_keluar_layar(self):
+        g, pernah = chibi.GerakChibi((100, 1800), .9, 500, random.Random(2)), set()
+        jauh = [g.x, g.x]
+        for _ in self.jalankan(g, 600):
+            self.assertTrue(100 <= g.x <= 1800)
+            pernah.add(g.keadaan)
+            jauh = [min(jauh[0], g.x), max(jauh[1], g.x)]
+        self.assertLessEqual({"diam", "jalan", "lari", "duduk", "rebah"}, pernah)
+        self.assertGreater(jauh[1] - jauh[0], 900)
+
+    def test_langkah_menghadap_arah_jalan_dan_menapak(self):
+        g = chibi.GerakChibi((0, 5000), 1, 2000, random.Random(1))
+        for tujuan, arah in ((3000, 1), (1000, -1)):
+            g.pergi_ke(tujuan)
+            x = g.x
+            for d in self.jalankan(g, 2):
+                self.assertEqual(d["arah"], arah)
+                self.assertLess(abs(d["turun"]), 25)
+            self.assertGreater((g.x - x) * arah, 100)
+
+    def test_berhenti_saat_bicara_dan_diam_di_tempat(self):
+        g = chibi.GerakChibi((0, 5000), 1, 2000, random.Random(1))
+        g.pergi_ke(4000, True)
+        list(self.jalankan(g, 1))
+        g.sibuk = True
+        list(self.jalankan(g, .1))
+        x = g.x
+        list(self.jalankan(g, 30))
+        self.assertEqual((g.keadaan, g.x), ("diam", x))
+        g.sibuk, g.tetap = False, True
+        list(self.jalankan(g, 120))
+        self.assertEqual(g.x, x)
+
+    def test_diangkat_lalu_jatuh_dan_mendarat(self):
+        g = chibi.GerakChibi((0, 2000), 1, 1000, random.Random(1))
+        g.seret(1500, 600)
+        list(self.jalankan(g, 1))
+        self.assertEqual((g.x, g.z), (1500, 600))
+        g.jatuhkan(600, 1500)
+        list(self.jalankan(g, 2))
+        self.assertEqual(g.z, 0)
+        self.assertNotEqual(g.keadaan, "jatuh")
+        self.assertTrue(0 <= g.x <= 2000)
+
+    def test_kesal_berdiri_dulu_senyum_tetap_duduk(self):
+        for nama, pose in (("kesal", "jalan"), ("senyum", "duduk")):
+            g = chibi.GerakChibi((0, 2000), 1, 1000, random.Random(1))
+            g.ganti("duduk")
+            g.sibuk = True
+            g.ekspresi(nama, True)
+            self.assertEqual(list(self.jalankan(g, 1))[-1]["pose"], pose)
+
+    def test_tidur_lalu_bangun(self):
+        g = chibi.GerakChibi((0, 2000), 1, 1000, random.Random(1))
+        g.mau_tidur = True
+        d = list(self.jalankan(g, 5))[-1]
+        self.assertEqual(d["pose"], "rebah")
+        self.assertGreater(d["pejam"], .95)
+        g.mau_tidur, g.sibuk = False, True
+        self.assertEqual(list(self.jalankan(g, 3))[-1]["pose"], "duduk")
+
+    def test_potongan_ada_di_dalam_lembar(self):
+        from PIL import Image
+        with Image.open(chibi.LEMBAR) as im:
+            for x, y, l, t, *_ in chibi.POTONG.values():
+                self.assertTrue(x + l <= im.width and y + t <= im.height)
+
+    def test_balon_chibi_di_atas_kepala(self):
+        im = pojok.gambar_lapis((440, 400), 230, "Kalimat yang lumayan panjang " * 4, "ながいにほんごのぶんしょう" * 3, "kesal", (0, 440), (230, -8))
+        self.assertGreaterEqual(im.getbbox()[1], 1)
+        self.assertLess(pojok.gambar_lapis((440, 400), 230, "Hai", "", "", None, (230, 0)).getbbox()[3], 400 - 225)
 
 
 if __name__ == "__main__":
