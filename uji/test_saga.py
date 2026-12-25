@@ -119,6 +119,22 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hasil, b"edge")
         self.assertFalse(s.utama)
 
+    async def test_paling_banyak_dua_sekaligus(self):
+        s = Suara({"suara_elevenlabs": "v1"})
+        s.kunci, jalan, puncak = "uji", 0, 0
+
+        async def lambat(teks, _):
+            nonlocal jalan, puncak
+            jalan += 1
+            puncak = max(puncak, jalan)
+            await asyncio.sleep(0.01)
+            jalan -= 1
+            return teks.encode()
+        s._elevenlabs = lambat
+        hasil = await asyncio.gather(*[s.ucapkan(str(i)) for i in range(5)])
+        self.assertEqual(hasil, [b"0", b"1", b"2", b"3", b"4"])
+        self.assertEqual(puncak, 2)
+
     async def test_gangguan_sesaat_tetap_dicoba_lagi(self):
         hasil, _, s = await self.jalankan(500, b"")
         self.assertEqual(hasil, b"edge")

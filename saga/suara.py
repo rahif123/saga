@@ -54,6 +54,7 @@ class Suara:
         self.id = setelan.get("suara_elevenlabs", "")
         self.sesi = None
         self.pemanas = None
+        self.jatah = asyncio.Semaphore(2)   # paket gratis: paling banyak 2 suara sekaligus
         self.libur = False      # jatah habis atau kunci ditolak: berhenti mencoba
 
     @property
@@ -87,7 +88,8 @@ class Suara:
         """MP3 (bytes), atau None bila semua gagal; halaman lalu memakai suara browser."""
         if self.utama:
             try:
-                return await asyncio.wait_for(self._elevenlabs(teks, ekspresi), 10)
+                async with self.jatah:      # antre di luar batas waktu; urutannya sesuai kalimat
+                    return await asyncio.wait_for(self._elevenlabs(teks, ekspresi), 10)
             except Exception as e:
                 print(f"[suara] ElevenLabs gagal, pakai suara Edge: {type(e).__name__}: {e}")
         try:
