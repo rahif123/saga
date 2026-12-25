@@ -705,7 +705,8 @@ class UjiChibi(unittest.TestCase):
         from PIL import Image
         with Image.open(chibi.LEMBAR) as im:
             for x, y, l, t, *_ in chibi.BAGIAN.values():
-                self.assertTrue(x + l <= im.width and y + t <= im.height)
+                self.assertTrue(x + l <= im.width and y + t <= chibi.TINGGI_VERSI)
+            self.assertEqual(im.height, chibi.TINGGI_VERSI * chibi.VERSI)
 
     def test_balon_chibi_di_atas_kepala(self):
         im = pojok.gambar_lapis((440, 400), 230, "Kalimat yang lumayan panjang " * 4, "ながいにほんごのぶんしょう" * 3, "kesal", (0, 440), (230, -8))

@@ -235,7 +235,7 @@ def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", tampak=None, kepala=
     besar, tengah = max(28, int(badan * .092)), L / 2 - 20 * s
     if kepala:
         s, puncak, tengah, besar = badan / 300, T - kepala[0] * 2, L / 2 + kepala[1] * 2, 30
-        kiri_d, atas_d, kanan_d = tengah - 158 * s, puncak + 92 * s, tengah + 158 * s
+        kiri_d, atas_d, kanan_d = tengah - 215 * s, puncak + 92 * s, tengah + 205 * s
     if teks:
         h1, h2 = _huruf(besar, *(("YuGothB.ttc", "meiryob.ttc") if JEPANG.search(teks) else ("seguisb.ttf", "segoeui.ttf"))), _huruf(int(besar * .74), "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc")
         kiri, kanan = (tampak[0] * 2 + 8, tampak[1] * 2 - 8) if tampak else (8, L - 8)
@@ -517,7 +517,7 @@ class Pojok:
 
     def batas(self):
         if self.chibi:                                              # yang dijaga tetap di layar badannya, bukan ruang balonnya
-            sela = self.lebar // 2 - int(self.badan * .36)
+            sela = self.lebar // 2 - int(self.badan * .42)
             return self.area[0] - sela, self.area[2] - self.lebar + sela
         tepi = int(self.badan * .1)                                 # ruang kosong di kiri dan kanan badan
         return self.area[0] - tepi, self.area[2] - self.lebar + tepi

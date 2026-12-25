@@ -13,14 +13,16 @@ from PIL import Image
 
 from .badan import AKAR, EKSPRESI, TITIK, halus, jepit
 
-BAGIAN = json.loads((AKAR / "web/chibi.json").read_text("utf-8"))      # x, y, lebar, tinggi di lembar; lalu sudut kirinya dari titik pegangan
-LEMBAR, SATUAN = AKAR / "web/chibi.webp", .8                            # piksel lembar per satuan gambar
-LANTAI, TINGGI = 461., 451.         # letak lantai dan tinggi badan berdiri, dalam satuan gambar
+_data = json.loads((AKAR / "web/chibi.json").read_text("utf-8"))
+BAGIAN = _data["bagian"]            # x, y, lebar, tinggi di lembar; lalu sudut kiri atasnya dari titik pegangan
+SATUAN, VERSI, TINGGI_VERSI = _data["satuan"], _data["versi"], _data["tinggi_versi"]    # tiap bagian digambar beberapa kali, bersusun ke bawah
+LEMBAR = AKAR / "web/chibi.webp"
+LANTAI, TINGGI = 410., 380.         # letak lantai dan tinggi badan berdiri, dalam satuan gambar
 UKURAN = {"Kecil": .17, "Sedang": .22, "Besar": .28}    # tinggi badan dibanding tinggi layar
-TURUN = {"berdiri": 0., "duduk": 48., "rebah": 176.}    # seberapa rendah kepalanya di tiap pose
-PAHA, TELAPAK = 30., ((27, 44.), (-14, 44.))            # panjang paha; ujung jari dan tumit dari lutut
-LANGKAH = {"jalan": (27, 34, .62), "lari": (46, 78, .42)}       # ayunan pinggul, tekukan lutut, detik per putaran
-LAJU = {k: 4 * (PAHA + 44) * math.sin(math.radians(a)) / t for k, (a, _, t) in LANGKAH.items()}     # supaya telapaknya tidak meluncur
+TURUN = {"berdiri": 0., "duduk": 18., "rebah": 94.}    # seberapa rendah kepalanya di tiap pose
+PAHA, TELAPAK = 14., ((14, 23.), (-10, 23.))            # panjang paha; ujung jari dan tumit dari lutut
+LANGKAH = {"jalan": (34, 34, .5), "lari": (58, 74, .32)}       # ayunan pinggul, tekukan lutut, detik per putaran
+LAJU = {k: 4 * (PAHA + 23) * math.sin(math.radians(a)) / t for k, (a, _, t) in LANGKAH.items()}     # supaya telapaknya tidak meluncur
 GRAVITASI = 4700.
 LAMA = {"diam": (1.5, 5), "duduk": (9, 24), "rebah": (12, 30)}
 
@@ -189,15 +191,16 @@ class GerakChibi:
             self.lihat[i] += (lihat[i] - self.lihat[i]) * (1 - math.exp(-dt * 9))
 
         # kaki dan tangan, dalam derajat; positif berarti ke depan
-        jalan, turun, condong = self.laju / LAJU[k] if k in LANGKAH else 0., 0., 0.
+        jalan, turun, condong, oleng = self.laju / LAJU[k] if k in LANGKAH else 0., 0., 0., 0.
         napas = math.sin(t * (1.3 if k == "rebah" else 2.1))
-        kaki, lengan, angguk = [(0, 0), (0, 0)], [10 + 2 * napas, 10 + 2 * napas], 0.8 * math.sin(t * .9)
+        kaki, lengan, angguk = [(0, 0), (0, 0)], [14 + 2 * napas, 14 + 2 * napas], 0.8 * math.sin(t * .9)
         if k in LANGKAH:
             a, b, _ = LANGKAH[k]
             kaki = [(a * jalan * math.sin(f), b * jalan * max(0., math.cos(f)) ** 1.4) for f in (self.fase, self.fase + math.pi)]
             ayun = (24 if k == "jalan" else 58) * jalan * math.sin(self.fase)
             lengan = [-ayun, ayun]              # dekat berlawanan dengan kaki dekat
-            condong, angguk = (3. if k == "jalan" else 9.) * jalan, 2.2 * math.sin(self.fase * 2)
+            condong, angguk = (2. if k == "jalan" else 9.) * jalan, 1.6 * math.sin(self.fase * 2)
+            oleng = (4.5 if k == "jalan" else 2.5) * jalan * math.sin(self.fase)       # berjalan megal-megol
         elif k in ("diseret", "jatuh"):
             kaki = [(16 * math.sin(t * 11 + f), 24 + 20 * math.sin(t * 11 + f + 1)) for f in (0, 2.6)]
             lengan = [95 + 14 * math.sin(t * 13), 95 - 14 * math.sin(t * 13)]
@@ -212,9 +215,9 @@ class GerakChibi:
             lengan = [26 + 12 * math.sin(t * 9)] * 2
         kaki = [tuple(math.radians(x) for x in q) for q in kaki]
         if self.pose == "berdiri" and k not in ("diseret", "jatuh"):    # telapak terendah tetap di lantai
-            turun = PAHA + 44 - max(PAHA * math.cos(a) + y * math.cos(a - b) - x * math.sin(a - b) * (k in LANGKAH) for a, b in kaki for x, y in TELAPAK)
+            turun = PAHA + 23 - max(PAHA * math.cos(a) + y * math.cos(a - b) - x * math.sin(a - b) * (k in LANGKAH) for a, b in kaki for x, y in TELAPAK)
             if k == "lari":
-                turun -= 16 * abs(math.sin(self.fase + .6)) * jalan
+                turun -= 12 * abs(math.sin(self.fase + .6)) * jalan
 
         # mata: berkedip, atau terpejam saat tidur
         if t > self.kedip[1]:
@@ -222,13 +225,13 @@ class GerakChibi:
         u = t - self.kedip[0]
         kedip = halus(u / .06) * (1 - halus((u - .11) / .1))
         self.pejam += ((1. if self.mau_tidur else 0.) - self.pejam) * (1 - math.exp(-dt * 4))
-        rambut = 4 * math.sin(t * 1.4) - self.hadap * (0 if k not in LANGKAH else 10 if k == "jalan" else 46) * jalan
+        rambut = 4 * math.sin(t * 1.4) - self.hadap * (0 if k not in LANGKAH else 8 if k == "jalan" else 34) * jalan
         if k in LANGKAH:
             rambut += (5 if k == "jalan" else 9) * math.sin(self.fase * 2 - .9)
         elif k in ("diseret", "jatuh"):
             rambut += 9 * math.sin(t * 7) - self.tarik * 5
         return {"pose": self.pose, "raut": self.nama, "hadap": self.hadap, "lihat": tuple(self.lihat), "kaki": kaki, "lengan": [math.radians(x) for x in lengan],
-                "samping": k in LANGKAH, "turun": turun, "condong": math.radians(condong) * self.hadap, "angguk": math.radians(angguk + 4 * self.pejam),
+                "samping": k in LANGKAH, "turun": turun, "condong": math.radians(condong * self.hadap + oleng), "versi": int(t * (3 if self.mau_tidur else 6)) % VERSI, "angguk": math.radians(angguk + 4 * self.pejam),
                 "napas": napas, "gepeng": p[0] + self.mulut * .02, "putar": math.radians(jepit(self.tarik * 3.2, -32, 32)) if k in ("diseret", "jatuh") else 0.,
                 "mulut": self.mulut, "pejam": max(kedip, self.pejam), "tidur": self.pejam > .6, "rambut": rambut, "tenggelam": self.angkat}
 
@@ -263,7 +266,7 @@ uniform vec3 muka;      // letak raut di kepala: x, y, skala y; 0 berarti bukan 
 void main(){
   uv = (potong.xy + a*potong.zw) / lembar;
   vec2 q = pegang + a*potong.zw/satuan;
-  diWajah = muka.z > 0. ? (q*vec2(1., muka.z) + muka.xy + vec2(0., 88.))/vec2(91., 87.) : vec2(0.);
+  diWajah = muka.z > 0. ? (q*vec2(1., muka.z) + muka.xy + vec2(0., 82.))/vec2(96., 82.) : vec2(0.);
   float x = q.x;
   q.x += toleh.x * (1. - smoothstep(toleh.y, toleh.z, abs(x))) * smoothstep(toleh.w, toleh.w + 60., q.y);
   float w = smoothstep(lentur.y, lentur.z, q.y);
@@ -285,6 +288,7 @@ class KanvasChibi:
 
     def __init__(self, lebar, tinggi, badan):
         self.ukuran, self.skala = (lebar, tinggi), badan / TINGGI
+        self.versi = 0
         self.gl = gl = moderngl.create_standalone_context()
         self.p = gl.program(vertex_shader=TITIK_BAGIAN, fragment_shader=WARNA_BAGIAN)
         self.p2 = gl.program(vertex_shader=TITIK, fragment_shader="#version 330\nin vec2 v; out vec4 h; uniform sampler2D g;"
@@ -311,7 +315,7 @@ class KanvasChibi:
 
     def _bagian(self, nama, m, lentur=(0., 0., 1.), toleh=(0., 0., 1., 0.), tekuk=(0., 0.), muka=(0., 0., 0.)):
         x, y, l, t, px, py = BAGIAN[nama]
-        for n, v in (("potong", (x, y, l, t)), ("pegang", (px, py)), ("m", m), ("lentur", lentur), ("toleh", toleh), ("tekuk", tekuk), ("muka", muka)):
+        for n, v in (("potong", (x, y + self.versi * TINGGI_VERSI, l, t)), ("pegang", (px, py)), ("m", m), ("lentur", lentur), ("toleh", toleh), ("tekuk", tekuk), ("muka", muka)):
             self.p[n].value = v
         self.v.render()
 
@@ -319,37 +323,39 @@ class KanvasChibi:
         self.halus.use()
         self.halus.clear()
         self.t.use()
+        self.versi = d["versi"]
         s, g, h, pose = self.skala, d["gepeng"], d["hadap"], d["pose"]
         # Dunia: satuan gambar (y ke bawah) menjadi piksel layar (y ke atas), berpijak di lantai.
-        dunia = kali((s * (1 + g * .6), 0, 0, -s * (1 - g), self.ukuran[0] / 2, 2 - d["tenggelam"] * TINGGI * s), taruh(0, -400, d["putar"]))
-        dunia = kali(dunia, taruh(-200, 400 - LANTAI + d["turun"]))
+        dunia = kali((s * (1 + g * .6), 0, 0, -s * (1 - g), self.ukuran[0] / 2, 4 - d["tenggelam"] * TINGGI * s), taruh(0, -330, d["putar"]))
+        dunia = kali(dunia, taruh(-200, 330 - LANTAI + d["turun"]))
         rendah, n = TURUN[pose], d["napas"]
-        pinggang = kali(dunia, taruh(200, 382 + rendah, d["condong"], 1 - .1 * abs(h), 1 + .008 * n))
-        batang = kali(pinggang, taruh(-200, -382))
-        leher = kali(kali(dunia, taruh(200, 382 + rendah, d["condong"])), taruh(0, -110 - .9 * n - d["mulut"] * 2, d["angguk"] - d["condong"] * .5 + h * .02))
+        pinggang = kali(dunia, taruh(200, 372 + rendah, d["condong"], 1 - .08 * abs(h), 1 + .012 * n))
+        batang = kali(pinggang, taruh(-200, -372))
+        leher = kali(kali(dunia, taruh(200, 372 + rendah, d["condong"])), taruh(0, -72 - .9 * n - d["mulut"] * 2, d["angguk"] - d["condong"] * .5 + h * .02))
         depan = h * 14
         if pose == "rebah":
             self._bagian("rambut_rebah", kali(dunia, taruh(200, LANTAI, 0, 1, 1 + .015 * n)))
         else:
-            self._bagian("belakang", kali(leher, taruh(-h * 7, 3)), lentur=(d["rambut"], -110., 130.))
+            self._bagian("belakang", kali(leher, taruh(-h * 7, 3)), lentur=(d["rambut"], -90., 85.))
         if pose == "berdiri":
             samping = d["samping"]
             mata_angin = 1 if h >= 0 else -1
-            jarak = (9, 10) if samping else (18, 18)
+            jarak = (8, 9) if samping else (14, 14)
             a_dekat, a_jauh = d["lengan"]
             if samping:                         # tangan yang jauh tertutup badan
-                self._bagian("lengan_jauh", kali(batang, taruh(200 + 34 * mata_angin, 300, -a_jauh * mata_angin, mata_angin)))
+                self._bagian("lengan_jauh", kali(batang, taruh(200 + 25 * mata_angin, 307, -a_jauh * mata_angin, mata_angin)))
             for sisi, (a, b) in ((1, d["kaki"][1]), (-1, d["kaki"][0])):
                 cermin = mata_angin if samping else sisi
                 x = 200 + sisi * (jarak[0] if sisi < 0 else jarak[1]) * (mata_angin if samping else 1)
-                self._bagian("kaki_jauh" if samping and sisi > 0 else "kaki", kali(dunia, kali(taruh(x, 382, 0, cermin), taruh(0, 0, -a))), tekuk=(b, PAHA))
-        self._bagian("badan", pinggang, toleh=(depan * .6, 14., 62., -200.))
+                self._bagian("kaki_jauh" if samping and sisi > 0 else "kaki", kali(dunia, kali(taruh(x, 372, 0, cermin), taruh(0, 0, -a))), tekuk=(b, PAHA))
+        if pose != "rebah":
+            self._bagian("badan", pinggang, toleh=(depan * .6, 14., 46., -200.))
         if pose == "berdiri":
             if samping:
-                self._bagian("lengan", kali(batang, taruh(200 - 32 * mata_angin, 300, -a_dekat * mata_angin, mata_angin)))
+                self._bagian("lengan", kali(batang, taruh(200 - 26 * mata_angin, 307, -a_dekat * mata_angin, mata_angin)))
             else:
                 for sisi, a in ((-1, a_dekat), (1, a_jauh)):
-                    self._bagian("lengan", kali(batang, taruh(200 + sisi * 42, 300, -a * sisi, -sisi)))
+                    self._bagian("lengan", kali(batang, taruh(200 + sisi * 30, 307, -a * sisi, -sisi)))
         elif pose == "duduk":
             self._bagian("kaki_duduk", kali(dunia, taruh(200, LANTAI)))
             self._bagian("kucing", pinggang)
@@ -358,15 +364,15 @@ class KanvasChibi:
         lx, ly = d["lihat"]
         dx, raut, pejam = depan + lx, d["raut"], d["pejam"]
         if pejam > .55 and raut != "tertawa":
-            nama, y, sy = "muka_tutup", -58 + ly, 1.
+            nama, y, sy = "muka_tutup", -60 + ly, 1.
         else:
-            nama, y, sy = "muka_" + raut, -58 + ly + 9 * pejam, 1 - .5 * pejam
+            nama, y, sy = "muka_" + raut, -60 + ly + 5 * pejam, 1 - .5 * pejam
         self._bagian(nama, kali(leher, taruh(dx, y, 0, 1, sy)), muka=(dx, y, sy))
         if d["mulut"] > .08:
-            self._bagian("mulut_buka", kali(leher, taruh(dx * 1.15, -30 + ly, 0, .7 + .3 * d["mulut"], .35 + .75 * d["mulut"])))
+            self._bagian("mulut_buka", kali(leher, taruh(dx * 1.15, -32 + ly, 0, .7 + .3 * d["mulut"], .35 + .75 * d["mulut"])))
         else:
-            self._bagian("mulut_tidur" if d["tidur"] else "mulut_" + raut, kali(leher, taruh(dx * 1.15, -29 + ly)))
-        self._bagian("poni", leher, lentur=(d["rambut"] * .16, -90., 20.), toleh=(depan * .55, 62., 108., -190.))
+            self._bagian("mulut_tidur" if d["tidur"] else "mulut_" + raut, kali(leher, taruh(dx * 1.15, -32 + ly)))
+        self._bagian("poni", leher, lentur=(d["rambut"] * .3, -80., 45.), toleh=(depan * .6, 60., 84., -180.))
         if pose == "rebah":
             self._bagian("lengan_rebah", kali(dunia, taruh(200, LANTAI)))
         self.lapis.use()

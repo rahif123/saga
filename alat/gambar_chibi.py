@@ -1,150 +1,255 @@
-"""Chibi Tsumii, digambar sebagai garis vektor lewat kode ini, tanpa pembuat gambar AI.
+"""Chibi Tsumii bergaya coretan tangan, digambar lewat kode ini tanpa pembuat gambar AI.
 
-Setiap bagian berdiri sendiri supaya raut dan gerakannya bisa diganti. Jalankan sesudah mengubah gambarnya:
+Tiap garis adalah sapuan kuas: tebal-tipis, meruncing di ujung, dan sedikit goyang. Semua bagian digambar
+tiga kali dengan goyangan berbeda; kalau diputar bergantian, garisnya hidup seperti animasi gambar tangan.
+Jalankan sesudah mengubah gambarnya:
     pip install resvg_py
     python -m alat.gambar_chibi
 Hasilnya web/chibi.webp (lembar gambar) dan web/chibi.json (letak tiap bagian).
 """
 import io
 import json
+import math
+import random
+import re
 from pathlib import Path
 
 from PIL import Image
 
 AKAR = Path(__file__).resolve().parent.parent
-G="#2b2145"; R,R2,R3="#433f73","#322e5b","#7772b8"; K,K2="#ffe3d3","#f6bfae"; J,J2,J3="#34324a","#26243a","#35a3a0"; P,P2="#fbf8ff","#d6d0ec"
-def path(d,isi="none",w=5,garis=G,x=""): return f'<path d="{d}" fill="{isi}" stroke="{garis}" stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round" {x}/>'
-def g(isi,t): return f'<g transform="{t}">{isi}</g>'
-def cermin(d_kiri): return g(d_kiri,"translate(400 0) scale(-1 1)")
-def rambut_belakang(ay=0):
-    d=f"M200 58C118 56 74 116 76 200C77 262 66 306 {38+ay} 344C62 344 78 338 88 326C88 352 80 372 {62+ay} 390C90 388 108 374 118 354C122 374 120 390 {112+ay} 406C138 398 152 380 158 358L242 358C248 380 262 398 {288+ay} 406C280 390 278 374 282 354C292 374 310 388 {338+ay} 390C320 372 312 352 312 326C322 338 338 344 {362+ay} 344C334 306 323 262 324 200C326 116 282 56 200 58Z"
-    dalam=path(f"M118 354C108 310 112 270 122 240M282 354C292 310 288 270 278 240M88 326C94 306 98 290 99 270M312 326C306 306 302 290 301 270",w=3.2)
-    return path(d,R2)+dalam
-def kaki(x,y,a=0,b=0,jauh=False):
-    k=K2 if jauh else K
-    betis=path("M-11 28L-10 56L11 56L12 28",k)+path("M-12 48C-14 62 -14 70 -14 74C-14 80 26 80 27 73C27 64 14 62 12 48Z","#4a4668" if jauh else "#5a5580")+path("M-14 74C0 79 14 79 27 73",w=3.4,garis="#fbf8ff" if not jauh else "#bdb6da")
-    paha=path("M-12 -8L-11 32C-6 36 8 36 12 32L13 -8Z",k)
-    return g(g(betis,f"rotate({b} 0 30)")+paha,f"translate({x} {y}) rotate({a})")
-def badan(dx=0):
-    s=path("M148 366C146 378 150 392 156 396L196 396L200 386L204 396L244 396C250 392 254 378 252 366Z","#4b4777")
-    d=path("M168 280C150 292 142 330 138 368C170 380 230 380 262 368C258 330 250 292 232 280Z",J)
-    d+=f'<path d="M150 352C190 364 230 362 260 354L262 368C230 380 170 380 138 368Z" fill="{J2}"/>'
-    k=path(f"M{180+dx} 282L{188+dx} 340L{200+dx} 350L{212+dx} 340L{220+dx} 282Z",P,3.4)+path(f"M{196+dx} 296L{204+dx} 296L{208+dx} 326L{200+dx} 336L{192+dx} 326Z","#4b4777",3)
-    k+=path(f"M{200+dx} 350L{200+dx} 374",w=3.4)
-    kap=path(f"M162 288C168 272 184 268 {200+dx*.5} 288C{216+dx*.5} 268 232 272 238 288C230 306 214 304 {204+dx} 296L{196+dx} 296C186 304 170 306 162 288Z",J3,4)
-    return s+d+path("M168 280C150 292 142 330 138 368C170 380 230 380 262 368C258 330 250 292 232 280Z")+k+kap
-def lengan(x,y,a=0,jauh=False):
-    t=path("M-9 44C-10 56 12 58 11 44Z",K,4)+path("M-13 0C-22 18 -22 36 -17 48C-6 54 10 54 18 48C20 32 16 12 10 -4Z",J2 if jauh else J)+path("M-18 40C-6 47 10 47 19 40",w=4,garis=J3)
-    return g(t,f"translate({x} {y}) rotate({a})")
-def mata(x,raut,arah,lx=0,ly=0):
-    s=arah   # -1 kiri, 1 kanan
-    if raut in("tutup","tertawa","tidur"):
-        l=-13 if raut=="tertawa" else 9
-        return path(f"M{x-22} {208}Q{x} {208+l*2} {x+22} 208",w=6.5)
-    atas={"netral":176,"kesal":183,"malu":184,"kaget":170,"senyum":178,"khawatir":178,"ngantuk":197}[raut]; m={"kesal":7*s*-1,"malu":3*s,"netral":-2*s,"khawatir":3*s}.get(raut,0)
-    id=f"m{x}{raut}".replace(".","_").replace("-","n"); bentuk=f"M{x-21} {atas+10+m}C{x-14} {atas-3+m} {x+14} {atas-3-m} {x+21} {atas+10-m}C{x+23} 214 {x+13} 232 {x} 232C{x-13} 232 {x-23} 214 {x-21} {atas+10+m}Z"
-    ir=13 if raut=="kaget" else 17; ix,iy=x+lx,206+ly
-    o=f'<clipPath id="{id}"><path d="{bentuk}"/></clipPath><g clip-path="url(#{id})"><rect x="{x-30}" y="160" width="60" height="80" fill="#fffdfa"/><ellipse cx="{ix}" cy="{iy}" rx="{ir}" ry="{ir*1.5}" fill="#c9761b"/><ellipse cx="{ix}" cy="{iy+11}" rx="{ir*.86}" ry="{ir*.9}" fill="#ffc34a"/><ellipse cx="{ix}" cy="{iy-1}" rx="{ir*.42}" ry="{ir*.72}" fill="#4a2413"/><path d="M{x-30} {atas-8}h60v18q-30 -8 -60 0z" fill="{G}" opacity=".35"/><circle cx="{ix-6}" cy="{iy-11}" r="6" fill="#fff"/><circle cx="{ix+7}" cy="{iy+10}" r="3" fill="#fff"/></g>'
-    o+=path(f"M{x-23} {atas+14+m}C{x-14} {atas-4+m} {x+14} {atas-4-m} {x+23} {atas+14-m}",w=8)+path(f"M{x+s*22} {atas+13-m*s}l{s*8} -5",w=5)+path(f"M{x-9} 233Q{x} 236 {x+9} 233",w=3)
-    return o
-def alis(raut,dx):
-    b={"netral":(4,0),"kesal":(11,3),"malu":(-7,-1),"kaget":(-3,-10),"senyum":(-3,-4),"tertawa":(-4,-6),"tutup":(2,0),"tidur":(-4,2),"khawatir":(-12,-2),"ngantuk":(-3,2)}[raut]
-    return "".join(path(f"M{200+s*61+dx} {162-b[0]*.5+b[1]}Q{200+s*44+dx} {156+b[1]} {200+s*28+dx} {162+b[0]*.6+b[1]}",w=5) for s in(-1,1))
-def mulut(nama):
-    if nama == "buka":          # dipakai saat bicara; tingginya diatur oleh keras suara
-        return path("M187 242Q200 238 213 242Q212 262 200 262Q188 262 187 242Z", "#a63a4a", 3.8) + '<path d="M193 258Q200 250 207 258Q204 262 200 262Q196 262 193 258Z" fill="#f28b93"/>'
-    if nama == "tertawa":
-        return path("M185 242Q200 238 215 242Q212 262 200 262Q188 262 185 242Z", "#a63a4a", 3.8) + '<path d="M192 258Q200 250 208 258Q204 262 200 262Q196 262 192 258Z" fill="#f28b93"/>'
-    if nama == "kaget":
-        return path("M192 243Q200 239 208 243Q208 255 200 255Q192 255 192 243Z", "#a63a4a", 3.8)
-    return path({"netral": "M192 247Q200 245 208 248", "kesal": "M190 251Q200 240 210 251", "malu": "M190 247q5 -6 10 0q5 6 10 0", "senyum": "M189 243Q200 254 211 243",
-                 "khawatir": "M191 250Q200 242 209 250", "ngantuk": "M193 249Q200 246 207 249", "tidur": "M194 248Q200 245 206 248"}[nama], w=4)
+TINTA, RAMBUT, RAMBUT2, KULIT, RONA = "#3b1626", "#625c97", "#4d4780", "#fffaf5", "#ffc9a8"
+JAKET, TOSKA, KEMEJA, CELANA, SEPATU = "#454159", "#4fa8a3", "#fffaf5", "#6d6791", "#57507a"
+goyangan = 0
 
 
-def pipi(raut):
-    merah, m = {"malu": .95, "senyum": .55, "tertawa": .6, "kesal": .55}.get(raut, .32), ""
-    for s in (-1, 1):
-        cx = 200 + s * 55
-        m += f'<ellipse cx="{cx}" cy="237" rx="17" ry="9" fill="#ff8f8f" opacity="{merah}"/>'
-        if raut in ("malu", "kesal"):
-            m += "".join(path(f"M{cx - 8 + i * 8} 241l4 -8", w=2.6, garis="#e0565f") for i in range(3))
-    return m
+# --- kuas --------------------------------------------------------------------
+def goyang(x, y):
+    """Geseran kecil yang mulus menurut tempat, jadi garis dan warnanya bergoyang bersama."""
+    r = random.Random(goyangan * 7919 + 5)
+    a, b, c, d = (r.uniform(0, 6.28) for _ in range(4))
+    return (x + 1.3 * math.sin(y / 23 + a) + .8 * math.sin(x / 13 + y / 31 + b), y + 1.3 * math.sin(x / 25 + c) + .8 * math.sin(y / 14 - x / 29 + d))
 
 
-def muka(raut):
-    """Pipi, mata, dan alis; digambar di antara kulit wajah dan poni."""
-    return pipi(raut) + mata(157, raut, -1) + mata(243, raut, 1) + alis(raut, 0)
+def titik(d):
+    """Ubah path SVG (M, L, C, Q dengan koordinat mutlak) menjadi titik-titik rapat."""
+    hasil, kini = [], None
+    for huruf, angka in re.findall(r"([MLCQ])([^MLCQ]*)", d):
+        n = [float(v) for v in re.findall(r"-?\d+\.?\d*", angka)]
+        p = list(zip(n[::2], n[1::2]))
+        if huruf == "M":
+            kini = p[0]
+            hasil.append(kini)
+            p, huruf = p[1:], "L"
+        k = {"L": 1, "Q": 2, "C": 3}[huruf]
+        for i in range(0, len(p), k):
+            t = [kini, *p[i:i + k]]
+            m = max(3, int(sum(math.dist(u, v) for u, v in zip(t, t[1:])) / 3))
+            for j in range(1, m + 1):
+                q, s = t, j / m
+                while len(q) > 1:
+                    q = [(u[0] + (v[0] - u[0]) * s, u[1] + (v[1] - u[1]) * s) for u, v in zip(q, q[1:])]
+                hasil.append(q[0])
+            kini = t[-1]
+    return hasil
 
 
-WAJAH = path("M108 186C106 126 146 96 200 96C254 96 294 126 292 186C292 232 262 268 200 272C138 268 108 232 108 186Z", K)
+def isi(d, warna, x=""):
+    return f'<path d="M{"L".join(f"{a:.1f} {b:.1f}" for a, b in (goyang(*p) for p in titik(d)))}Z" fill="{warna}" {x}/>'
+
+
+def kuas(d, tebal=6., awal=.35, akhir=.25, warna=TINTA):
+    """Satu sapuan. awal dan akhir: tebal di ujungnya dibanding tengahnya."""
+    tebal *= .84
+    p = [goyang(*q) for q in titik(d)]
+    r = random.Random(f"{d}{goyangan}")
+    f1, f2, n, kiri, kanan = r.uniform(0, 6.28), r.uniform(0, 6.28), len(p) - 1, [], []
+    for i, (x, y) in enumerate(p):
+        (ax, ay), (bx, by) = p[max(0, i - 1)], p[min(n, i + 1)]
+        l, s = math.hypot(bx - ax, by - ay) or 1, i / n
+        ujung = min(1, awal + (1 - awal) * min(1, s / .22) ** .7, akhir + (1 - akhir) * min(1, (1 - s) / .3) ** .7)
+        w = tebal / 2 * ujung * (1 + .13 * math.sin(i / 7 + f1) + .07 * math.sin(i / 3 + f2))
+        kiri.append((x - (by - ay) / l * w, y + (bx - ax) / l * w))
+        kanan.append((x + (by - ay) / l * w, y - (bx - ax) / l * w))
+    bulat = "".join(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{tebal / 2 * u * .97:.1f}" fill="{warna}"/>' for (x, y), u in ((p[0], awal), (p[-1], akhir)))
+    return f'<path d="M{"L".join(f"{x:.1f} {y:.1f}" for x, y in kiri + kanan[::-1])}Z" fill="{warna}"/>' + bulat
+
+
+def garis(*d, tebal=6., **k):
+    return "".join(kuas(x, tebal, **k) for x in d)
+
+
+def geser(s, x, y, putar=0, sx=1):
+    return f'<g transform="translate({x} {y}) rotate({putar}) scale({sx} 1)">{s}</g>'
+
+
+def cermin(s):
+    return f'<g transform="translate(400 0) scale(-1 1)">{s}</g>'
+
+
+# --- rambut ------------------------------------------------------------------
+def rambut_belakang():
+    b = "M104 200C96 262 88 310 62 352C78 350 90 344 100 334C100 352 96 366 88 380C110 372 124 358 132 342C136 356 136 368 132 382C152 370 162 356 168 340L232 340C238 356 248 370 268 382C264 368 264 356 268 342C276 358 290 372 312 380C304 366 300 352 300 334C310 344 322 350 338 352C312 310 304 262 296 200Z"
+    return isi(b, RAMBUT2) + garis("M92 262C86 300 78 328 60 353C78 351 90 345 101 332", "M101 330C101 352 96 366 87 381C110 372 124 358 133 340", "M132 338C137 356 136 368 131 383C152 371 163 356 168 340",
+                                   "M308 262C314 300 322 328 340 353C322 351 310 345 299 332", "M299 330C299 352 304 366 313 381C290 372 276 358 267 340", "M268 338C263 356 264 368 269 383C248 371 237 356 232 340")
 
 
 def poni():
-    m, p = "", 0
-    bentuk=f"M200 56C126 54 84 104 86 188C88 226 84 262 74 288C94 280 108 262 112 238C116 214 118 196 122 166C122 176 125 184 131 190C135 174 143 156 154 142C160 158 171 172 186 181C187 164 192 150 201 138C205 152 212 165 223 174C225 160 230 149 237 140C249 154 260 170 268 189C275 182 278 174 279 166C284 196 284 216 288 238C292 262 306 280 326 288C316 262 312 226 314 188C316 104 274 54 200 56Z"
-    m+=path(bentuk,R)
-    m+=f'<path d="M106 150C112 122 132 104 154 98L150 112L166 100L166 114L184 98C178 120 158 134 148 138L146 128L132 146L130 134Z" fill="{R3}" opacity=".85"/><path d="M294 150C290 130 278 114 262 104L262 116L248 104L246 116C262 128 274 138 280 150L284 138Z" fill="{R3}" opacity=".85"/>'
-    m+=path(f"M154 142C157 128 168 104 186 84M201 138C198 122 198 106 206 88M237 140C236 126 230 106 222 92",w=3)
-    m+=path("M196 60C176 34 190 8 224 12C242 14 250 26 250 36C238 24 222 22 214 30C208 38 210 50 214 60Z",R,5)
-    for i in(0,1): m+=g(path("M-17 0L17 0",w=11)+path("M-17 0L17 0",w=5.5,garis="#fff"),f"translate(258 {118+i*15}) rotate(-24)")
-    b="".join(f'<ellipse cx="0" cy="-10" rx="7.5" ry="10" fill="#ff8fb0" stroke="{G}" stroke-width="3.4" transform="rotate({i*72})"/>' for i in range(5))+f'<circle r="5" fill="#ffd45e" stroke="{G}" stroke-width="2.6"/>'
-    return m+g(b,f"translate({292} 158) rotate(8)")
+    luar = "M204 80C134 74 80 126 74 204C66 210 54 213 42 212C52 222 62 227 73 228C72 262 66 292 50 318C68 314 80 306 90 294C90 312 88 326 82 340C100 330 112 314 116 292C110 268 110 246 116 226C119 208 126 194 136 182C141 200 150 216 166 226C168 208 174 194 184 180C188 204 196 226 214 244C220 222 224 202 226 180C234 196 244 208 258 216C260 204 261 194 262 184C274 196 282 210 285 226C291 246 290 268 284 292C288 314 300 330 318 340C312 326 310 312 310 294C320 306 332 314 350 318C334 292 328 262 327 228C338 227 348 222 358 212C346 213 334 210 326 204C320 126 272 76 204 80Z"
+    s = isi(luar, RAMBUT)
+    s += garis("M206 80C134 73 79 126 74 206", "M75 203C66 210 54 213 40 212C52 223 62 227 74 227", "M73 226C72 262 66 292 49 319C68 315 80 306 91 292", "M90 290C91 312 88 326 81 341C100 331 113 314 116 291C110 268 110 246 116 226C119 208 126 194 136 180", tebal=6.6)
+    s += garis("M200 80C272 74 321 126 326 206", "M325 203C334 210 346 213 360 212C348 223 338 227 326 227", "M327 226C328 262 334 292 351 319C332 315 320 306 309 292", "M310 290C309 312 312 326 319 341C300 331 287 314 284 291C290 268 291 246 285 226C282 210 274 196 261 183", tebal=6.6)
+    s += garis("M136 180C141 200 150 216 167 227C168 208 174 194 185 178", "M183 176C188 204 196 226 215 246C221 222 224 202 226 178", "M225 176C234 196 244 208 259 217C261 204 261 194 262 182", tebal=5.6)
+    s += garis("M136 184C139 162 147 144 160 128", "M184 182C185 160 190 144 198 130", "M226 182C228 162 226 148 221 134", "M262 186C261 168 256 154 247 142", tebal=4.8, awal=.8, akhir=.12)
+    s += garis("M96 214C95 236 96 252 99 268", "M305 214C306 236 305 252 302 268", tebal=4, akhir=.1)
+    s += garis("M118 142L128 128", "M140 121L146 114", "M156 112L166 105", "M262 116L254 108", "M282 138L274 126", tebal=8, awal=.9, akhir=.9, warna="#fffaf5")
+    antena = "M196 82C188 62 196 42 220 34C240 28 262 34 274 48C254 42 236 44 224 52C212 60 208 70 208 82Z"
+    s += isi(antena, RAMBUT) + garis("M196 84C187 62 196 42 220 34C240 28 262 34 276 49", "M275 48C254 41 236 44 224 52C212 60 208 70 209 83", tebal=5.6)
+    for i in (0, 1):
+        s += geser(kuas("M-17 1L17 -1", 12, .9, .9) + kuas("M-16 1L16 -1", 6, .9, .9, "#fffaf5"), 285 + i * 5, 160 + i * 15, -22)
+    kelopak = "".join(f'<g transform="rotate({i * 72 + 8})">' + isi("M0 0C-13 -6 -11 -21 0 -21C11 -21 13 -6 0 0Z", "#f59ab3") + garis("M-1 -2C-13 -7 -11 -21 0 -21C11 -21 13 -7 2 -2", tebal=3.6, awal=.6, akhir=.5) + "</g>" for i in range(5))
+    return s + geser(kelopak + '<circle r="4.6" fill="#ffd98a"/>', 318, 192)
+
+
+# --- wajah -------------------------------------------------------------------
+KEPALA = "M102 214C102 160 150 136 200 136C250 136 298 160 298 214C300 262 262 300 200 300C138 300 100 262 102 214Z"
+
+
+def wajah():
+    return isi(KEPALA, KULIT) + garis("M106 244C116 282 152 301 202 300C250 300 286 282 294 244", tebal=5.6, awal=.3, akhir=.3)
+
+
+def _mata(raut):
+    """Mata kiri; yang kanan dicerminkan."""
+    iris = lambda y, r=21, t=26: (isi(f"M{149 - r} {y}C{149 - r} {y + t * 1.35} {149 + r} {y + t * 1.35} {149 + r} {y}Z", "#5b2b2e") + isi(f"M{149 - r * .8:.0f} {y + t * .42:.0f}C{149 - r * .66:.0f} {y + t * 1.12:.0f} {149 + r * .66:.0f} {y + t * 1.12:.0f} {149 + r * .8:.0f} {y + t * .42:.0f}Q149 {y + t * .2:.0f} {149 - r * .8:.0f} {y + t * .42:.0f}Z", "#e9a13b")
+                                  + kuas(f"M{149 - r} {y + 2}C{149 - r} {y + t * 1.35} {149 + r} {y + t * 1.35} {149 + r} {y + 2}", 4.4, .5, .5))
+    if raut == "tertawa":
+        return garis("M122 246C134 226 160 226 174 244", tebal=7.5)
+    if raut == "tutup":
+        return garis("M121 236C134 250 162 250 176 236", tebal=7) + garis("M126 243L118 249", tebal=4)
+    if raut == "kaget":
+        return isi("M149 206C120 206 118 262 149 262C180 262 178 206 149 206Z", "#ffffff") + garis("M148 206C119 206 118 262 149 262C180 262 179 206 146 206", tebal=5.6, awal=.7, akhir=.7) + isi("M149 224C139 224 138 246 149 246C160 246 159 224 149 224Z", "#5b2b2e")
+    if raut == "ngantuk":
+        return iris(240, 19, 13) + garis("M117 240C134 236 160 237 179 241", tebal=8.5, awal=.6)
+    atas = {"netral": "M115 227C132 220 162 221 181 226", "kesal": "M116 216C136 218 164 226 182 236", "malu": "M116 230C132 221 162 221 180 227", "senyum": "M116 230C130 218 164 217 181 227", "khawatir": "M116 236C134 226 162 220 180 219"}[raut]
+    y = {"netral": 225, "kesal": 226, "malu": 226, "senyum": 223, "khawatir": 227}[raut]
+    s = iris(y, t=22 if raut in ("kesal", "malu") else 25)
+    if raut in ("kesal", "khawatir"):       # kulit menutup bagian iris di atas kelopak yang miring
+        s += isi({"kesal": "M116 206L116 216C136 218 164 226 182 236L184 206Z", "khawatir": "M114 206L116 236C134 226 162 220 180 219L182 206Z"}[raut], KULIT)
+    s += garis(atas, tebal=9, awal=.55, akhir=.45)
+    return s + (garis("M119 230L109 236", tebal=4.6) if raut != "khawatir" else "")
+
+
+def muka(raut):
+    kuat = {"malu": 1, "senyum": .95, "tertawa": 1, "kesal": .9}.get(raut, .8)
+    warna = "#ff9d92" if raut in ("malu", "kesal") else RONA
+    p = isi("M104 262C106 246 146 246 148 264C146 280 106 280 104 262Z", warna, f'opacity="{kuat}"')
+    if raut in ("malu", "kesal"):
+        p += garis("M114 268L120 256", "M124 270L130 257", "M134 269L139 258", tebal=3, warna="#c4485a")
+    alis = {"kesal": "M126 200C142 202 156 207 168 214", "khawatir": "M124 210C138 202 150 197 164 195", "kaget": "M130 190C142 183 156 183 166 188", "malu": "M126 206C138 199 152 197 164 199"}.get(raut)
+    m = p + _mata(raut) + (garis(alis, tebal=4.4) if alis else "")
+    return m + cermin(m)
+
+
+def mulut(nama):
+    buka = "M184 268C194 264 208 264 217 268C216 290 208 296 200 296C192 296 185 290 184 268Z"
+    if nama in ("buka", "tertawa"):
+        return isi(buka, "#b04a55") + isi("M190 288C196 279 206 279 211 288C208 295 204 296 200 296C196 296 193 295 190 288Z", "#f59a94") + garis("M182 268C194 263 208 263 219 268", "M184 268C185 290 192 296 200 296C208 296 216 290 217 268", tebal=4.6, awal=.6, akhir=.6)
+    if nama == "kaget":
+        return isi("M200 268C191 268 191 286 200 286C209 286 209 268 200 268Z", "#b04a55") + garis("M200 268C190 268 191 286 200 286C209 286 210 268 199 268", tebal=4.4, awal=.7, akhir=.7)
+    s = {"netral": ["M190 277C196 273 204 273 211 278"], "kesal": ["M186 283C192 270 208 270 215 283"], "malu": ["M184 276C188 270 193 270 196 276C199 282 204 282 207 276C210 271 214 271 217 276"],
+         "senyum": ["M184 272C188 282 197 282 200 274C203 282 212 282 216 272"], "khawatir": ["M188 280C194 272 206 272 212 281"], "ngantuk": ["M192 279C197 276 203 276 208 279"], "tidur": ["M193 279C197 276 203 276 207 279"]}[nama]
+    return garis(*s, tebal=4.6, awal=.5, akhir=.4)
+
+
+# --- badan -------------------------------------------------------------------
+def badan():
+    s = isi("M160 352C158 366 160 378 166 382L196 383L200 376L204 383L234 382C240 378 242 366 240 352Z", CELANA) + garis("M160 352C157 366 160 378 166 383C178 386 190 385 197 382L200 374L204 382C212 385 224 386 234 383C240 378 243 366 240 352", tebal=5)
+    s += isi("M170 290C156 306 150 336 151 362C180 370 220 370 249 362C250 336 244 306 230 290Z", JAKET) + isi("M184 292L192 338L200 345L208 338L216 292Z", KEMEJA) + isi("M196 312L204 312L208 332L200 340L192 332Z", CELANA)
+    s += garis("M170 292C156 306 149 336 151 363C180 371 220 371 249 363C251 336 244 306 230 292") + garis("M184 304L192 338L200 346L208 338L216 304", "M200 346L200 366", tebal=4)
+    return s + isi("M158 304C166 292 184 296 200 312C216 296 234 292 242 304C238 322 216 322 200 314C184 322 162 322 158 304Z", TOSKA) + garis("M158 304C162 322 184 322 200 313C216 322 238 322 242 304", tebal=5)
+
+
+def lengan(jauh=False):
+    """Bahu di (200, 200), menggantung ke bawah."""
+    s = isi("M192 232C190 246 210 246 208 232Z", KULIT) + garis("M192 234C190 247 210 247 208 234", tebal=4.4, awal=.7, akhir=.7)
+    return s + isi("M190 196C182 208 180 224 184 236C194 241 208 240 216 234C217 220 214 206 208 194Z", "#383449" if jauh else JAKET) + garis("M190 197C181 208 180 224 184 236", "M184 235C194 241 208 240 216 234", "M209 195C215 206 217 220 216 235", tebal=5) + garis("M187 229C196 234 206 233 214 228", tebal=4, warna=TOSKA)
+
+
+def kaki(jauh=False):
+    """Pinggul di (200, 200); telapak di 237."""
+    s = isi("M190 194L191 222L209 222L210 194Z", "#f1d9d3" if jauh else KULIT) + garis("M190 196L191 222", "M210 196L209 222", tebal=4.8, awal=.8, akhir=.8)
+    return s + isi("M189 216C187 226 187 233 189 237L216 237C218 226 212 220 210 216Z", "#47416a" if jauh else SEPATU) + garis("M190 215C187 226 187 233 189 237C198 239 208 239 216 237C218 227 213 220 210 215", "M190 216C197 219 204 219 211 216", tebal=5, awal=.6, akhir=.6)
 
 
 def kaki_duduk():
-    k = (path("M174 424C146 422 124 426 118 440L148 458C164 453 184 453 200 451L200 424Z", K) + path("M104 440C102 420 116 410 130 414C146 418 152 434 148 448C144 462 106 464 104 440Z", "#5a5580")
-         + path("M113 440C112 428 120 421 129 424C139 427 142 436 140 445C137 453 114 454 113 440Z", "#8b84b8", 3))
+    k = isi("M178 376C158 376 146 384 142 396L164 407C174 402 188 402 200 402L200 376Z", KULIT) + garis("M178 377C162 377 150 382 146 390", "M160 407C174 401 188 402 200 402", tebal=5)
+    k += isi("M132 398C130 382 142 376 152 380C164 384 166 398 162 409L136 409C133 406 132 402 132 398Z", SEPATU) + garis("M136 409C128 392 138 376 152 380C166 384 167 398 162 409C154 411 144 411 135 409", tebal=5, awal=.6, akhir=.6) + garis("M142 400C140 391 146 387 151 389C157 391 157 397 156 401", tebal=3.4)
     return k + cermin(k)
 
 
-def kucing_dan_lengan():
-    kucing = (path("M160 372C152 340 158 330 164 326L178 338C192 334 208 334 222 338L236 326C242 330 248 340 240 372C244 404 156 404 160 372Z", "#efe7ff")
-              + path("M176 364q5 -5 10 0M214 364q5 -5 10 0M194 373q3 4 6 0q3 4 6 0", w=3.4) + '<ellipse cx="174" cy="375" rx="6" ry="3.5" fill="#ff8fb0"/><ellipse cx="226" cy="375" rx="6" ry="3.5" fill="#ff8fb0"/>')
-    l = g(path("M12 74C22 76 28 66 22 58L8 58Z", K, 4) + path("M-4 -6C-26 14 -28 54 -8 72C0 80 12 80 14 72C18 64 14 56 8 52C2 40 4 22 14 6Z", J) + path("M12 77C20 70 18 58 8 52", w=4.5, garis=J3), "translate(154 306)")
-    return kucing + l + cermin(l)
+def kucing():
+    s = isi("M170 360C162 338 166 326 171 320L183 330C193 326 207 326 217 330L229 320C234 326 238 338 230 360C232 386 168 386 170 360Z", KULIT) + garis("M172 366C162 340 165 326 171 319L184 330C193 326 207 326 216 330L229 319C235 326 238 340 228 366", "M170 360C168 386 232 386 230 360", tebal=5)
+    s += garis("M181 352L191 353", "M209 353L219 352", tebal=4.6, awal=.8, akhir=.6) + garis("M195 359C197 363 199 363 200 360C201 363 203 363 205 359", tebal=3.4) + isi("M178 362C179 357 188 357 189 362C188 367 179 367 178 362Z", RONA) + isi("M211 362C212 357 221 357 222 362C221 367 212 367 211 362Z", RONA)
+    l = isi("M164 300C148 316 146 346 158 360C168 368 180 366 180 358C180 350 172 348 168 342C164 332 168 318 178 306Z", JAKET) + garis("M163 302C147 316 146 346 158 360C168 368 181 366 180 357C180 350 172 348 168 342", tebal=5) + garis("M171 364C177 360 177 352 171 347", tebal=4, warna=TOSKA)
+    return s + l + cermin(l)
 
 
 def rambut_rebah():
-    k = path("M96 372C70 404 40 432 10 446C28 456 48 456 64 450C58 456 52 460 44 463L200 464L200 340Z", R2) + path("M96 400C88 424 78 440 64 450M112 420C106 440 98 454 88 463", w=3.2)
-    return k + cermin(k) + f'<rect x="190" y="352" width="20" height="109" fill="{R2}"/>'
+    k = isi("M98 300C80 344 50 380 14 398C32 404 48 404 62 400C58 404 54 407 48 410L200 410L200 290Z", RAMBUT2) + garis("M92 312C76 350 48 382 12 398C32 405 48 404 64 399C59 405 54 408 47 411", "M112 350C106 378 96 396 84 410", tebal=5.6)
+    return k + cermin(k)
 
 
 def lengan_rebah():
-    k = path("M172 436C186 432 200 438 199 450C198 460 184 463 170 462Z", K, 4) + path("M84 450C80 432 98 420 126 422C150 424 172 430 178 440C182 452 180 460 174 463L104 463C92 463 86 460 84 450Z", J) + path("M174 434C183 442 183 454 175 463", w=4.5, garis=J3)
+    k = isi("M170 384C184 380 198 386 197 398C196 408 184 411 170 410Z", KULIT) + garis("M172 385C186 380 199 386 197 398C196 408 184 411 172 410", tebal=4.6, awal=.6, akhir=.6)
+    k += isi("M96 398C92 380 108 370 132 372C152 374 170 378 176 388C180 400 178 408 172 411L112 411C102 411 97 406 96 398Z", JAKET) + garis("M112 411C92 410 88 374 130 372C152 373 170 378 176 388C180 400 178 408 171 411", tebal=5.6, awal=.5, akhir=.5) + garis("M170 382C177 390 177 402 169 409", tebal=4, warna=TOSKA)
     return k + cermin(k)
 
 
 RAUT = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
-# nama: (gambar, titik pegangan). Titik pegangan jadi pusat putaran bagian itu.
+# nama: (fungsi, titik pegangan). Titik pegangan jadi pusat putaran bagian itu.
+LEHER, PINGGUL, BAWAH, SENDI = (200, 300), (200, 372), (200, 410), (200, 200)
 BAGIAN = {
-    "belakang": (rambut_belakang(), (200, 275)), "wajah": (WAJAH, (200, 272)), "poni": (poni(), (200, 272)), "badan": (badan(), (200, 382)),
-    "lengan": (lengan(200, 200), (200, 200)), "lengan_jauh": (lengan(200, 200, jauh=True), (200, 200)), "kaki": (kaki(200, 200), (200, 200)), "kaki_jauh": (kaki(200, 200, jauh=True), (200, 200)),
-    "kaki_duduk": (kaki_duduk(), (200, 461)), "kucing": (kucing_dan_lengan(), (200, 382)), "rambut_rebah": (rambut_rebah(), (200, 461)), "lengan_rebah": (lengan_rebah(), (200, 461)),
-    **{f"muka_{n}": (muka(n), (200, 214)) for n in (*RAUT, "tutup")}, **{f"mulut_{n}": (mulut(n), (200, 243)) for n in (*RAUT, "buka", "tidur")},
+    "belakang": (rambut_belakang, LEHER), "wajah": (wajah, LEHER), "poni": (poni, LEHER), "badan": (badan, PINGGUL), "kucing": (kucing, PINGGUL),
+    "lengan": (lengan, SENDI), "lengan_jauh": (lambda: lengan(True), SENDI), "kaki": (kaki, SENDI), "kaki_jauh": (lambda: kaki(True), SENDI),
+    "kaki_duduk": (kaki_duduk, BAWAH), "rambut_rebah": (rambut_rebah, BAWAH), "lengan_rebah": (lengan_rebah, BAWAH),
+    **{f"muka_{n}": (lambda n=n: muka(n), (200, 240)) for n in (*RAUT, "tutup")}, **{f"mulut_{n}": (lambda n=n: mulut(n), (200, 268)) for n in (*RAUT, "buka", "tidur")},
 }
-BIDANG, SKALA = (-30, -10, 460, 500), .8       # bidang gambar tiap bagian, dan piksel per satuan
+BIDANG, SKALA, VERSI = (0, 10, 400, 420), .95, 3       # bidang gambar tiap bagian, piksel per satuan, banyaknya goyangan
+
+
+def lukis(kode, l, t, bidang):
+    import resvg_py
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{" ".join(map(str, bidang))}" width="{l}" height="{t}">{kode}</svg>'
+    return Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg)))).convert("RGBA")
 
 
 def susun():
-    """Gambar tiap bagian, potong pinggirnya, lalu jejerkan jadi satu lembar."""
-    import resvg_py
-    jadi, x0, y0 = {}, BIDANG[0], BIDANG[1]
-    for nama, (isi, pegang) in BAGIAN.items():
-        kode = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0} {y0} {BIDANG[2]} {BIDANG[3]}" width="{BIDANG[2] * SKALA}" height="{BIDANG[3] * SKALA}">{isi}</svg>'
-        im = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=kode)))).convert("RGBA")
-        a, b, c, d = im.getbbox()
-        kotak = (max(0, a - 2), max(0, b - 2), min(im.width, c + 2), min(im.height, d + 2))
-        jadi[nama] = im.crop(kotak), kotak, pegang
-    lembar, data, x, y, baris = Image.new("RGBA", (1024, 1400)), {}, 4, 4, 0
-    for nama, (im, kotak, pegang) in sorted(jadi.items(), key=lambda i: -i[1][0].height):
-        if x + im.width + 4 > lembar.width:
+    """Gambar tiap bagian, potong pinggirnya, lalu jejerkan jadi satu lembar. Versi berikutnya persis di bawah versi sebelumnya."""
+    global goyangan
+    jadi = {}
+    for nama, (f, pegang) in BAGIAN.items():
+        gambar = []
+        for goyangan in range(VERSI):
+            gambar.append(lukis(f(), int(BIDANG[2] * SKALA), int(BIDANG[3] * SKALA), BIDANG))
+        a, b, c, d = (g(v) for g, v in zip((min, min, max, max), zip(*(im.getbbox() for im in gambar))))
+        kotak = max(0, a - 2), max(0, b - 2), min(gambar[0].width, c + 2), min(gambar[0].height, d + 2)
+        jadi[nama] = [im.crop(kotak) for im in gambar], kotak, pegang
+    lebar, data, letak, x, y, baris = 1400, {}, {}, 4, 4, 0
+    for nama, (gambar, kotak, pegang) in sorted(jadi.items(), key=lambda i: -i[1][0][0].height):
+        im = gambar[0]
+        if x + im.width + 4 > lebar:
             x, y, baris = 4, y + baris + 8, 0
-        lembar.paste(im, (x, y))
-        data[nama] = [x, y, *im.size, round(kotak[0] / SKALA + x0 - pegang[0], 2), round(kotak[1] / SKALA + y0 - pegang[1], 2)]
+        letak[nama] = x, y
+        data[nama] = [x, y, *im.size, round(kotak[0] / SKALA + BIDANG[0] - pegang[0], 2), round(kotak[1] / SKALA + BIDANG[1] - pegang[1], 2)]
         x, baris = x + im.width + 8, max(baris, im.height)
-    lembar = lembar.crop((0, 0, lembar.width, y + baris + 4))
+    tinggi = y + baris + 4
+    lembar = Image.new("RGBA", (lebar, tinggi * VERSI))
+    for nama, (x, y) in letak.items():
+        for i, im in enumerate(jadi[nama][0]):
+            lembar.paste(im, (x, y + tinggi * i))
     lembar.save(AKAR / "web/chibi.webp", lossless=True, method=6, exact=True)
-    (AKAR / "web/chibi.json").write_text("{\n" + ",\n".join(f'  "{n}": {json.dumps(v)}' for n, v in data.items()) + "\n}\n", "utf-8", newline="\n")
+    isi_json = {"satuan": SKALA, "versi": VERSI, "tinggi_versi": tinggi, "bagian": data}
+    (AKAR / "web/chibi.json").write_text(re.sub(r"\n\s+(-?[\d.]+,?)(?=\n)", r" \1", json.dumps(isi_json, indent=1)).replace("\n  ]", " ]") + "\n", "utf-8", newline="\n")
     return lembar
 
 
