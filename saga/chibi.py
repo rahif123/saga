@@ -1,9 +1,10 @@
 """Tsumii versi chibi: badan kecil yang berjalan-jalan di tepi bawah layar.
 
-Gambarnya hanya empat pose diam. Kakinya dipisah dari badan lalu digerakkan lewat sendi pinggul dan
-lutut, sehingga satu gambar kaki cukup untuk seluruh langkah berjalan dan berlari.
+Gambarnya berupa bagian-bagian terpisah (alat/gambar_chibi.py) yang dirangkai ulang setiap saat:
+kaki dan tangan berputar di sendinya, rambut melentur, mukanya berganti sesuai suasana hati.
 """
 import array
+import json
 import math
 import random
 
@@ -12,31 +13,15 @@ from PIL import Image
 
 from .badan import AKAR, EKSPRESI, TITIK, halus, jepit
 
-LEMBAR = AKAR / "web/chibi.webp"
-TINGGI = 250.                       # tinggi badan berdiri di gambar aslinya, dalam piksel
+BAGIAN = json.loads((AKAR / "web/chibi.json").read_text("utf-8"))      # x, y, lebar, tinggi di lembar; lalu sudut kirinya dari titik pegangan
+LEMBAR, SATUAN = AKAR / "web/chibi.webp", .8                            # piksel lembar per satuan gambar
+LANTAI, TINGGI = 461., 451.         # letak lantai dan tinggi badan berdiri, dalam satuan gambar
 UKURAN = {"Kecil": .17, "Sedang": .22, "Besar": .28}    # tinggi badan dibanding tinggi layar
-
-# Potongan di lembar gambar: x, y, lebar, tinggi, lalu letak sudut kiri atasnya di gambar pose.
-POTONG = {
-    "jalan": (4, 4, 149, 200, 0, 0), "jalan_kaki": (161, 4, 46, 75, 84, 179), "jalan_pejam": (280, 220, 26, 26, 85, 76),
-    "lari": (215, 4, 168, 191, 5, 5), "lari_kaki": (391, 4, 53, 73, 96, 174), "lari_pejam": (314, 220, 28, 26, 114, 76),
-    "duduk": (452, 4, 152, 208, 8, 6), "rebah": (4, 220, 268, 184, 8, 6), "rebah_pejam": (350, 220, 28, 26, 94, 128),
-}
-# pusat: titik di lantai yang jadi pegangan. kepala: letak ujung rambut dari pusat. poros: titik tumpu napas dan condong.
-# rambut: tengah, mulai, penuh, sisi (1 = hanya di belakang), atas, bawah.
-POSE = {
-    "jalan": {"pusat": (94, 251), "kepala": (-8, 249), "poros": (92, 188), "mulut": (109.5, 105.5, 8), "rambut": (84, 8, 74, 1, 50, 185),
-              "kaki": {"dekat": (99, 187), "jauh": (86, 187), "pinggul": (99, 187), "lutut": (103, 219), "luruskan": 8.6}},
-    "lari": {"pusat": (102, 246), "kepala": (18, 239), "poros": (102, 183), "mulut": (135, 106.5, 8), "rambut": (110, 10, 100, 1, 30, 150),
-             "kaki": {"dekat": (111, 182), "jauh": (94, 181), "pinggul": (114, 183), "lutut": (121, 213), "luruskan": 17.7}},
-    "duduk": {"pusat": (83, 212), "kepala": (-8, 204), "poros": (83, 206), "mulut": (75, 110.5, 9), "rambut": (83, 45, 75, 0, 60, 170)},
-    "rebah": {"pusat": (141, 187), "kepala": (-8, 180), "poros": (141, 187), "mulut": (130, 158, 9), "rambut": (0, 1, 2, 0, 900, 901)},
-}
-RUAS = 32.                          # panjang paha, sama dengan panjang betis
-TELAPAK = ((18, 33.5), (-9, 30.5))  # ujung jari dan tumit dari lutut: ke depan, ke bawah
-LANGKAH = {"jalan": (24, 40, .78), "lari": (40, 84, .46)}       # ayunan pinggul, tekukan lutut, detik per putaran
-LAJU = {k: 4 * 2 * RUAS * math.sin(math.radians(a)) / t for k, (a, _, t) in LANGKAH.items()}      # supaya telapaknya tidak meluncur
-GRAVITASI = 2600.
+TURUN = {"berdiri": 0., "duduk": 48., "rebah": 176.}    # seberapa rendah kepalanya di tiap pose
+PAHA, TELAPAK = 30., ((27, 44.), (-14, 44.))            # panjang paha; ujung jari dan tumit dari lutut
+LANGKAH = {"jalan": (27, 34, .62), "lari": (46, 78, .42)}       # ayunan pinggul, tekukan lutut, detik per putaran
+LAJU = {k: 4 * (PAHA + 44) * math.sin(math.radians(a)) / t for k, (a, _, t) in LANGKAH.items()}     # supaya telapaknya tidak meluncur
+GRAVITASI = 4700.
 LAMA = {"diam": (1.5, 5), "duduk": (9, 24), "rebah": (12, 30)}
 
 
@@ -58,21 +43,22 @@ class GerakChibi:
         self.hentak = -9.0
         self.pejam = 0.0
         self.mulai_pergi = None
+        self.hadap = 0.0                        # -1 kiri, 0 depan, 1 kanan
+        self.lihat = [0.0, 0.0]
+        self.pandang = (0.0, 0.0)
+        self.balik = -9.0                       # sedang membuang muka
 
     # perintah dari luar
     def ekspresi(self, nama, lakukan=False):
         self.nama = nama if nama in EKSPRESI else "netral"
         if not lakukan:
             return
-        if self.keadaan == "duduk" and self.nama in ("kesal", "kaget", "malu", "khawatir"):
-            self.ganti("diam")                  # pose duduknya tersenyum, tidak cocok untuk raut ini
-            self.sejak -= 1
         if self.nama == "kesal":
             self.hentak = self.t
         elif self.nama in ("senyum", "tertawa", "kaget"):
             self.lompat()
-        elif self.nama == "malu" and self.keadaan == "diam":
-            self.arah = -1 if self.kursor > self.x else 1       # membuang muka
+        elif self.nama == "malu":
+            self.balik = self.t                 # membuang muka sebentar
 
     def lakukan(self, nama):
         if nama in ("tengok", "miring") and self.keadaan == "diam":
@@ -80,7 +66,7 @@ class GerakChibi:
         elif nama == "lompat":
             self.lompat()
 
-    def lompat(self, laju=330.):
+    def lompat(self, laju=600.):
         if self.keadaan in ("diam", "duduk") and self.z == 0:
             self.vz = laju * self.skala
             self.pegas[1] -= 4
@@ -108,7 +94,7 @@ class GerakChibi:
 
     @staticmethod
     def pose_dari(keadaan):
-        return {"diam": "jalan", "diseret": "lari", "jatuh": "lari"}.get(keadaan, keadaan)
+        return keadaan if keadaan in TURUN else "berdiri"
 
     @property
     def pose(self):
@@ -122,7 +108,7 @@ class GerakChibi:
         if self.keadaan == "rebah" or self.keadaan == "diam" and self.acak.random() < .2:
             return self.ganti("duduk")
         a, b = self.lantai
-        x = self.kursor + self.acak.choice((-1, 1)) * 130 * self.skala if self.acak.random() < .25 else self.acak.uniform(a, b)
+        x = self.kursor + self.acak.choice((-1, 1)) * 230 * self.skala if self.acak.random() < .25 else self.acak.uniform(a, b)
         if abs(x - self.x) < (b - a) * .08:
             x = self.x + math.copysign((b - a) * .2, (a + b) / 2 - self.x)
         self.pergi_ke(x, self.acak.random() < .3)
@@ -174,7 +160,7 @@ class GerakChibi:
             self.vz -= GRAVITASI * s * dt
             self.z += self.vz * dt
             if self.z <= 0:
-                keras = min(1., -self.vz / (1500 * s))
+                keras = min(1., -self.vz / (2700 * s))
                 self.z = self.vz = self.vx = 0.0
                 self.pegas[1] += 3 + 9 * keras
                 if k == "jatuh":
@@ -187,26 +173,48 @@ class GerakChibi:
         p[1] += (-p[0] * 420 - p[1] * 24) * dt
         p[0] = jepit(p[0] + p[1] * dt, -.18, .3)
 
-        # kaki
-        kaki, turun, condong = None, 0.0, 0.0
-        if self.pose in LANGKAH:
-            if k in LANGKAH:
-                a, b, _ = LANGKAH[k]
-                a *= self.laju / LAJU[k]
-                sendi = [(a * math.sin(f), b * max(0., math.cos(f)) ** 1.4 + 3) for f in (self.fase, self.fase + math.pi)]
-                condong = 3.0 if k == "jalan" else 5.0
-            elif k in ("diseret", "jatuh"):
-                sendi = [(14 * math.sin(t * w + f) - 4, 30 + 22 * math.sin(t * w + f + 1)) for w, f in ((11, 0), (11, 2.6))]
-            elif t - self.hentak < 1.1:         # menghentak-hentakkan kaki
-                f = (t - self.hentak) * 22
-                sendi = [(26 * max(0., g), 46 * max(0., g)) for g in (math.sin(f), -math.sin(f))]
-            else:
-                sendi = [(3, 0), (-5, 0)]
-            kaki = [tuple(math.radians(x) for x in q) for q in sendi]
-            if k not in ("diseret", "jatuh"):
-                turun = 2 * RUAS - max(RUAS * math.cos(a) + y * math.cos(a - b) - x * math.sin(a - b) for a, b in kaki for x, y in TELAPAK)      # telapak terendah tetap di lantai
-                if k == "lari":
-                    turun -= 9 * abs(math.sin(self.fase + .6)) * self.laju / LAJU[k]
+        # menoleh: ke arah jalannya, atau sedikit mengikuti kursor
+        dekat = jepit((self.kursor - self.x) / (700 * s), -1, 1)
+        if k in LANGKAH:
+            tuju = float(self.arah)
+        elif k in ("diseret", "jatuh"):
+            tuju = .35 * math.sin(t * 3)
+        elif t - self.balik < 2.2:
+            tuju = -.95 if dekat > 0 else .95
+        else:
+            tuju = 0. if self.mau_tidur else dekat * .45
+        self.hadap += (tuju - self.hadap) * (1 - math.exp(-dt * 11))
+        lihat = (0., 0.) if self.mau_tidur or k in LANGKAH else (dekat * 3.5, jepit(self.pandang[1], -1, 1) * 3)
+        for i in (0, 1):
+            self.lihat[i] += (lihat[i] - self.lihat[i]) * (1 - math.exp(-dt * 9))
+
+        # kaki dan tangan, dalam derajat; positif berarti ke depan
+        jalan, turun, condong = self.laju / LAJU[k] if k in LANGKAH else 0., 0., 0.
+        napas = math.sin(t * (1.3 if k == "rebah" else 2.1))
+        kaki, lengan, angguk = [(0, 0), (0, 0)], [10 + 2 * napas, 10 + 2 * napas], 0.8 * math.sin(t * .9)
+        if k in LANGKAH:
+            a, b, _ = LANGKAH[k]
+            kaki = [(a * jalan * math.sin(f), b * jalan * max(0., math.cos(f)) ** 1.4) for f in (self.fase, self.fase + math.pi)]
+            ayun = (24 if k == "jalan" else 58) * jalan * math.sin(self.fase)
+            lengan = [-ayun, ayun]              # dekat berlawanan dengan kaki dekat
+            condong, angguk = (3. if k == "jalan" else 9.) * jalan, 2.2 * math.sin(self.fase * 2)
+        elif k in ("diseret", "jatuh"):
+            kaki = [(16 * math.sin(t * 11 + f), 24 + 20 * math.sin(t * 11 + f + 1)) for f in (0, 2.6)]
+            lengan = [95 + 14 * math.sin(t * 13), 95 - 14 * math.sin(t * 13)]
+        elif t - self.hentak < 1.1:             # menghentak-hentakkan kaki
+            f = math.sin((t - self.hentak) * 22)
+            kaki, lengan = [(24 * max(0., q), 50 * max(0., q)) for q in (f, -f)], [34 + 6 * f, 34 - 6 * f]
+        elif self.z > 0:
+            kaki, lengan = [(14, 34), (-10, 20)], [70, 70]
+        elif self.nama == "kesal":
+            lengan = [30, 30]
+        elif self.nama in ("tertawa", "senyum") and self.sibuk:
+            lengan = [26 + 12 * math.sin(t * 9)] * 2
+        kaki = [tuple(math.radians(x) for x in q) for q in kaki]
+        if self.pose == "berdiri" and k not in ("diseret", "jatuh"):    # telapak terendah tetap di lantai
+            turun = PAHA + 44 - max(PAHA * math.cos(a) + y * math.cos(a - b) - x * math.sin(a - b) * (k in LANGKAH) for a, b in kaki for x, y in TELAPAK)
+            if k == "lari":
+                turun -= 16 * abs(math.sin(self.fase + .6)) * jalan
 
         # mata: berkedip, atau terpejam saat tidur
         if t > self.kedip[1]:
@@ -214,61 +222,66 @@ class GerakChibi:
         u = t - self.kedip[0]
         kedip = halus(u / .06) * (1 - halus((u - .11) / .1))
         self.pejam += ((1. if self.mau_tidur else 0.) - self.pejam) * (1 - math.exp(-dt * 4))
-        napas = math.sin(t * (1.3 if self.keadaan == "rebah" else 2.1))
-        return {"pose": self.pose, "arah": self.arah if self.pose in LANGKAH else 1, "kaki": kaki, "turun": turun,
-                "condong": math.radians(condong + (1.2 * math.sin(self.fase) if k == "jalan" else .7 * napas if self.pose in LANGKAH else 0)),
-                "putar": math.radians(jepit(self.tarik * 3.2, -32, 32)) if k in ("diseret", "jatuh") else 0.,
-                "napas": napas * (.012 if self.pose != "rebah" else .02), "gepeng": p[0] + self.mulut * .025,
-                "mulut": self.mulut, "pejam": max(kedip, self.pejam), "ayun": self._ayun(k), "tenggelam": self.angkat}
-
-    def _ayun(self, k):
-        """Ayunan ujung rambut ke belakang, dalam piksel gambar."""
-        t = self.t
+        rambut = 4 * math.sin(t * 1.4) - self.hadap * (0 if k not in LANGKAH else 10 if k == "jalan" else 46) * jalan
         if k in LANGKAH:
-            return (3.5 if k == "jalan" else 6) * math.sin(self.fase * 2 - .9) - (2 if k == "jalan" else 3)
-        return 1.6 * math.sin(t * 1.4) + (5 * math.sin(t * 7) if k in ("diseret", "jatuh") else 0)
+            rambut += (5 if k == "jalan" else 9) * math.sin(self.fase * 2 - .9)
+        elif k in ("diseret", "jatuh"):
+            rambut += 9 * math.sin(t * 7) - self.tarik * 5
+        return {"pose": self.pose, "raut": self.nama, "hadap": self.hadap, "lihat": tuple(self.lihat), "kaki": kaki, "lengan": [math.radians(x) for x in lengan],
+                "samping": k in LANGKAH, "turun": turun, "condong": math.radians(condong) * self.hadap, "angguk": math.radians(angguk + 4 * self.pejam),
+                "napas": napas, "gepeng": p[0] + self.mulut * .02, "putar": math.radians(jepit(self.tarik * 3.2, -32, 32)) if k in ("diseret", "jatuh") else 0.,
+                "mulut": self.mulut, "pejam": max(kedip, self.pejam), "tidur": self.pejam > .6, "rambut": rambut, "tenggelam": self.angkat}
+
+
+def letak_kepala(g, badan):
+    """Tinggi ujung rambut dari lantai dan jaraknya dari tengah, dalam piksel layar; dipakai untuk menaruh balon."""
+    s = badan / TINGGI
+    return int((TINGGI - TURUN[g.pose]) * s) + 2, 0
+
+
+# --- gambar ------------------------------------------------------------------
+# Matriks 2x3 (a, b, c, d, e, f): x' = a*x + c*y + e, y' = b*x + d*y + f.
+def kali(m, n):
+    a, b, c, d, e, f = m
+    p, q, r, s, t, u = n
+    return a * p + c * q, b * p + d * q, a * r + c * s, b * r + d * s, a * t + c * u + e, b * t + d * u + f
+
+
+def taruh(x, y, putar=0., sx=1., sy=1.):
+    c, s = math.cos(putar), math.sin(putar)
+    return c * sx, s * sx, -s * sy, c * sy, x, y
 
 
 TITIK_BAGIAN = """#version 330
-in vec2 a; out vec2 uv; out vec2 q0;
-uniform vec4 potong; uniform vec2 asal, lembar, layar, pusat, poros, skala, pinggul, lutut, pangkal, sendi, letak;
-uniform vec4 rambut; uniform vec2 rambutY; uniform float ayun, condong, napas, turun, arah, putar; uniform bool kaki;
-vec2 pusar(vec2 p, vec2 c, float s){ p -= c; float x = cos(s), y = sin(s); return c + vec2(p.x*x - p.y*y, p.x*y + p.y*x); }
+in vec2 a; out vec2 uv, diWajah;
+uniform vec4 potong; uniform vec2 pegang, lembar, layar; uniform float satuan;
+uniform mat3x2 m;
+uniform vec3 lentur;    // geser mendatar, mulai dari y, penuh di y
+uniform vec4 toleh;     // geser bagian tengah: jarak, lebar penuh, lebar habis, mulai dari y
+uniform vec2 tekuk;     // sudut lutut, letak lutut
+uniform vec3 muka;      // letak raut di kepala: x, y, skala y; 0 berarti bukan raut
 void main(){
   uv = (potong.xy + a*potong.zw) / lembar;
-  vec2 q = q0 = asal + a*potong.zw;
-  if(kaki){
-    q = pusar(q, lutut, sendi.y * smoothstep(-9., 9., q.y - lutut.y));
-    q = pusar(q, pinggul, -sendi.x) + pangkal - pinggul;
-  } else {
-    float d = rambut.w > .5 ? rambut.x - q.x : abs(q.x - rambut.x);
-    q.x += ayun * smoothstep(rambut.y, rambut.z, d) * smoothstep(rambutY.x, rambutY.y, q.y);
-    q.y = poros.y - (poros.y - q.y) * (1. + napas);
-    q = pusar(q, poros, condong);
-  }
-  vec2 o = vec2(q.x - pusat.x, pusat.y - q.y - turun);       // y ke atas dari lantai
-  o = pusar(o, vec2(0., 210.), -putar);
-  o.x *= arah;
-  vec2 p = letak + o*skala;
-  gl_Position = vec4(p/layar*2. - 1., 0., 1.);
+  vec2 q = pegang + a*potong.zw/satuan;
+  diWajah = muka.z > 0. ? (q*vec2(1., muka.z) + muka.xy + vec2(0., 88.))/vec2(91., 87.) : vec2(0.);
+  float x = q.x;
+  q.x += toleh.x * (1. - smoothstep(toleh.y, toleh.z, abs(x))) * smoothstep(toleh.w, toleh.w + 60., q.y);
+  float w = smoothstep(lentur.y, lentur.z, q.y);
+  q.x += lentur.x * w; q.y -= abs(lentur.x) * w * .22;
+  float s = tekuk.x * smoothstep(-8., 8., q.y - tekuk.y), c = cos(s); s = sin(s);
+  q = vec2(q.x*c - (q.y - tekuk.y)*s, tekuk.y + q.x*s + (q.y - tekuk.y)*c);
+  gl_Position = vec4((m * vec3(q, 1.))/layar*2. - 1., 0., 1.);
 }"""
 WARNA_BAGIAN = """#version 330
-in vec2 uv; in vec2 q0; out vec4 h;
-uniform sampler2D g; uniform vec2 lembar; uniform vec3 mulut; uniform vec4 potong, tambal; uniform vec2 tambalDi, asal;
-uniform float buka, pejam; uniform vec3 terang;
+in vec2 uv, diWajah; out vec4 h; uniform sampler2D g;
 void main(){
-  vec2 d = q0 - mulut.xy;
-  float w = 1. - smoothstep(.45, 1., length(d)/mulut.z);
-  vec2 q = q0; q.y = mulut.y + d.y / (1. + buka*w);
-  vec4 c = texture(g, (potong.xy + q - asal)/lembar);
-  vec2 k = (q0 - tambal.xy)/tambal.zw;
-  if(pejam > 0. && all(greaterThan(k, vec2(.06))) && all(lessThan(k, vec2(.94)))) c = mix(c, texture(g, (tambalDi + q0 - tambal.xy)/lembar), pejam);
-  h = vec4(c.rgb*terang, c.a).bgra;
+  vec2 w = pow(abs(diWajah), vec2(2.5));      // rona dan mata tidak boleh keluar dari wajah saat menoleh
+  h = texture(g, uv).bgra * (1. - smoothstep(.95, 1.03, w.x + w.y));
 }"""
 
 
 class KanvasChibi:
-    """Menggambar pose dari GerakChibi dan satu lapisan balon. Keluarannya BGRA premultiplied."""
+    """Merangkai bagian-bagian menurut GerakChibi, ditambah satu lapisan balon. Keluarannya BGRA premultiplied."""
 
     def __init__(self, lebar, tinggi, badan):
         self.ukuran, self.skala = (lebar, tinggi), badan / TINGGI
@@ -276,7 +289,7 @@ class KanvasChibi:
         self.p = gl.program(vertex_shader=TITIK_BAGIAN, fragment_shader=WARNA_BAGIAN)
         self.p2 = gl.program(vertex_shader=TITIK, fragment_shader="#version 330\nin vec2 v; out vec4 h; uniform sampler2D g;"
                              " void main(){ h = texture(g, vec2(v.x, 1.-v.y)).bgra; }")
-        kx, ky = 14, 22
+        kx, ky = 12, 16
         jala = [v for i in range(kx) for j in range(ky) for u, w in ((0, 0), (1, 0), (0, 1), (1, 0), (1, 1), (0, 1)) for v in ((i + u) / kx, (j + w) / ky)]
         self.v = gl.vertex_array(self.p, [(gl.buffer(array.array("f", jala).tobytes()), "2f", "a")])
         self.v2 = gl.vertex_array(self.p2, [(gl.buffer(array.array("f", [-1, -1, 3, -1, -1, 3]).tobytes()), "2f", "a")])
@@ -290,38 +303,72 @@ class KanvasChibi:
         self.fbo = gl.framebuffer([gl.renderbuffer(self.ukuran, 4)])
         gl.enable(moderngl.BLEND)
         gl.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
-        self._pasang(lembar=im.size, layar=self.ukuran, letak=(lebar / 2, 1.))
-
-    def _pasang(self, **nilai):
-        for n, v in nilai.items():
-            if n in self.p:
-                self.p[n].value = v
+        for n, v in (("lembar", im.size), ("layar", self.ukuran), ("satuan", SATUAN)):
+            self.p[n].value = v
 
     def pasang_lapis(self, im):
         self.lapis.write(im.convert("RGBa").tobytes())
 
-    def _bagian(self, nama, **nilai):
-        x, y, l, t, ax, ay = POTONG[nama]
-        self._pasang(potong=(x, y, l, t), asal=(ax, ay), **nilai)
+    def _bagian(self, nama, m, lentur=(0., 0., 1.), toleh=(0., 0., 1., 0.), tekuk=(0., 0.), muka=(0., 0., 0.)):
+        x, y, l, t, px, py = BAGIAN[nama]
+        for n, v in (("potong", (x, y, l, t)), ("pegang", (px, py)), ("m", m), ("lentur", lentur), ("toleh", toleh), ("tekuk", tekuk), ("muka", muka)):
+            self.p[n].value = v
         self.v.render()
 
     def gambar(self, d, tujuan):
         self.halus.use()
         self.halus.clear()
         self.t.use()
-        o, s, g = POSE[d["pose"]], self.skala, d["gepeng"]
-        r = o["rambut"]
-        self._pasang(pusat=o["pusat"], poros=o["poros"], skala=(s * (1 + g * .6), s * (1 - g)), arah=float(d["arah"]), putar=d["putar"],
-                     turun=d["turun"] + d["tenggelam"] * TINGGI, rambut=r[:4], rambutY=r[4:], ayun=-d["ayun"], condong=d["condong"], napas=d["napas"], mulut=o["mulut"])
-        if d["kaki"]:
-            k = o["kaki"]
-            self._pasang(kaki=True, buka=0., pejam=0., pinggul=k["pinggul"], lutut=k["lutut"])
-            for (a, b), sisi, terang in ((d["kaki"][1], "jauh", (.88, .74, .78)), (d["kaki"][0], "dekat", (1., 1., 1.))):
-                self._bagian(d["pose"] + "_kaki", sendi=(a - math.radians(k["luruskan"]), b), pangkal=k[sisi], terang=terang)
-        t = POTONG.get(d["pose"] + "_pejam")
-        if t:
-            self._pasang(tambal=(t[4], t[5], t[2], t[3]), tambalDi=t[:2])
-        self._bagian(d["pose"], kaki=False, buka=d["mulut"] * 1.5, pejam=d["pejam"] if t else 0., terang=(1., 1., 1.))
+        s, g, h, pose = self.skala, d["gepeng"], d["hadap"], d["pose"]
+        # Dunia: satuan gambar (y ke bawah) menjadi piksel layar (y ke atas), berpijak di lantai.
+        dunia = kali((s * (1 + g * .6), 0, 0, -s * (1 - g), self.ukuran[0] / 2, 2 - d["tenggelam"] * TINGGI * s), taruh(0, -400, d["putar"]))
+        dunia = kali(dunia, taruh(-200, 400 - LANTAI + d["turun"]))
+        rendah, n = TURUN[pose], d["napas"]
+        pinggang = kali(dunia, taruh(200, 382 + rendah, d["condong"], 1 - .1 * abs(h), 1 + .008 * n))
+        batang = kali(pinggang, taruh(-200, -382))
+        leher = kali(kali(dunia, taruh(200, 382 + rendah, d["condong"])), taruh(0, -110 - .9 * n - d["mulut"] * 2, d["angguk"] - d["condong"] * .5 + h * .02))
+        depan = h * 14
+        if pose == "rebah":
+            self._bagian("rambut_rebah", kali(dunia, taruh(200, LANTAI, 0, 1, 1 + .015 * n)))
+        else:
+            self._bagian("belakang", kali(leher, taruh(-h * 7, 3)), lentur=(d["rambut"], -110., 130.))
+        if pose == "berdiri":
+            samping = d["samping"]
+            mata_angin = 1 if h >= 0 else -1
+            jarak = (9, 10) if samping else (18, 18)
+            a_dekat, a_jauh = d["lengan"]
+            if samping:                         # tangan yang jauh tertutup badan
+                self._bagian("lengan_jauh", kali(batang, taruh(200 + 34 * mata_angin, 300, -a_jauh * mata_angin, mata_angin)))
+            for sisi, (a, b) in ((1, d["kaki"][1]), (-1, d["kaki"][0])):
+                cermin = mata_angin if samping else sisi
+                x = 200 + sisi * (jarak[0] if sisi < 0 else jarak[1]) * (mata_angin if samping else 1)
+                self._bagian("kaki_jauh" if samping and sisi > 0 else "kaki", kali(dunia, kali(taruh(x, 382, 0, cermin), taruh(0, 0, -a))), tekuk=(b, PAHA))
+        self._bagian("badan", pinggang, toleh=(depan * .6, 14., 62., -200.))
+        if pose == "berdiri":
+            if samping:
+                self._bagian("lengan", kali(batang, taruh(200 - 32 * mata_angin, 300, -a_dekat * mata_angin, mata_angin)))
+            else:
+                for sisi, a in ((-1, a_dekat), (1, a_jauh)):
+                    self._bagian("lengan", kali(batang, taruh(200 + sisi * 42, 300, -a * sisi, -sisi)))
+        elif pose == "duduk":
+            self._bagian("kaki_duduk", kali(dunia, taruh(200, LANTAI)))
+            self._bagian("kucing", pinggang)
+        # muka: raut, kedip, dan mulut bergeser bersama arah tolehnya
+        self._bagian("wajah", leher)
+        lx, ly = d["lihat"]
+        dx, raut, pejam = depan + lx, d["raut"], d["pejam"]
+        if pejam > .55 and raut != "tertawa":
+            nama, y, sy = "muka_tutup", -58 + ly, 1.
+        else:
+            nama, y, sy = "muka_" + raut, -58 + ly + 9 * pejam, 1 - .5 * pejam
+        self._bagian(nama, kali(leher, taruh(dx, y, 0, 1, sy)), muka=(dx, y, sy))
+        if d["mulut"] > .08:
+            self._bagian("mulut_buka", kali(leher, taruh(dx * 1.15, -30 + ly, 0, .7 + .3 * d["mulut"], .35 + .75 * d["mulut"])))
+        else:
+            self._bagian("mulut_tidur" if d["tidur"] else "mulut_" + raut, kali(leher, taruh(dx * 1.15, -29 + ly)))
+        self._bagian("poni", leher, lentur=(d["rambut"] * .16, -90., 20.), toleh=(depan * .55, 62., 108., -190.))
+        if pose == "rebah":
+            self._bagian("lengan_rebah", kali(dunia, taruh(200, LANTAI)))
         self.lapis.use()
         self.v2.render()
         self.gl.copy_framebuffer(self.fbo, self.halus)

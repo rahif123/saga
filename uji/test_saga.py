@@ -649,8 +649,8 @@ class UjiChibi(unittest.TestCase):
             g.pergi_ke(tujuan)
             x = g.x
             for d in self.jalankan(g, 2):
-                self.assertEqual(d["arah"], arah)
-                self.assertLess(abs(d["turun"]), 25)
+                self.assertLess(abs(d["turun"]), 30)
+            self.assertGreater(d["hadap"] * arah, .9)
             self.assertGreater((g.x - x) * arah, 100)
 
     def test_berhenti_saat_bicara_dan_diam_di_tempat(self):
@@ -677,13 +677,20 @@ class UjiChibi(unittest.TestCase):
         self.assertNotEqual(g.keadaan, "jatuh")
         self.assertTrue(0 <= g.x <= 2000)
 
-    def test_kesal_berdiri_dulu_senyum_tetap_duduk(self):
-        for nama, pose in (("kesal", "jalan"), ("senyum", "duduk")):
-            g = chibi.GerakChibi((0, 2000), 1, 1000, random.Random(1))
-            g.ganti("duduk")
-            g.sibuk = True
-            g.ekspresi(nama, True)
-            self.assertEqual(list(self.jalankan(g, 1))[-1]["pose"], pose)
+    def test_setiap_raut_punya_gambar(self):
+        for nama in EKSPRESI:
+            self.assertIn("muka_" + nama, chibi.BAGIAN)
+            self.assertIn("mulut_" + nama, chibi.BAGIAN)
+
+    def test_menoleh_ke_arah_jalan_dan_membuang_muka_saat_malu(self):
+        g = chibi.GerakChibi((0, 5000), 1, 2000, random.Random(1))
+        g.pergi_ke(0)
+        self.assertLess(list(self.jalankan(g, 1))[-1]["hadap"], -.9)
+        g = chibi.GerakChibi((0, 5000), 1, 2000, random.Random(1))
+        g.kursor, g.sibuk = 4000, True
+        self.assertGreater(list(self.jalankan(g, 1))[-1]["hadap"], .3)
+        g.ekspresi("malu", True)
+        self.assertLess(list(self.jalankan(g, 1))[-1]["hadap"], -.8)
 
     def test_tidur_lalu_bangun(self):
         g = chibi.GerakChibi((0, 2000), 1, 1000, random.Random(1))
@@ -697,7 +704,7 @@ class UjiChibi(unittest.TestCase):
     def test_potongan_ada_di_dalam_lembar(self):
         from PIL import Image
         with Image.open(chibi.LEMBAR) as im:
-            for x, y, l, t, *_ in chibi.POTONG.values():
+            for x, y, l, t, *_ in chibi.BAGIAN.values():
                 self.assertTrue(x + l <= im.width and y + t <= im.height)
 
     def test_balon_chibi_di_atas_kepala(self):

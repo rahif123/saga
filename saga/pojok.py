@@ -235,7 +235,7 @@ def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", tampak=None, kepala=
     besar, tengah = max(28, int(badan * .092)), L / 2 - 20 * s
     if kepala:
         s, puncak, tengah, besar = badan / 300, T - kepala[0] * 2, L / 2 + kepala[1] * 2, 30
-        kiri_d, atas_d, kanan_d = tengah - 125 * s, puncak + 95 * s, tengah + 135 * s
+        kiri_d, atas_d, kanan_d = tengah - 158 * s, puncak + 92 * s, tengah + 158 * s
     if teks:
         h1, h2 = _huruf(besar, *(("YuGothB.ttc", "meiryob.ttc") if JEPANG.search(teks) else ("seguisb.ttf", "segoeui.ttf"))), _huruf(int(besar * .74), "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc")
         kiri, kanan = (tampak[0] * 2 + 8, tampak[1] * 2 - 8) if tampak else (8, L - 8)
@@ -827,9 +827,7 @@ class Pojok:
         tampak = (max(0, self.area[0] - self.x), min(self.lebar, self.area[2] - self.x))
         kepala = None
         if self.chibi:
-            g, o = self.gerak, chibi.POSE[self.gerak.pose]["kepala"]
-            s = self.badan / chibi.TINGGI
-            kepala = (int(o[1] * s) + 2, int(o[0] * s) * (g.arah if g.pose in chibi.LANGKAH else 1))
+            kepala = chibi.letak_kepala(self.gerak, self.badan)
         kunci = (self.balon[0], self.balon[1], dekor, tampak if self.balon[0] else None, kepala if self.balon[0] or dekor else None)
         if paksa or kunci != getattr(self, "kunci_lapis", None):
             self.kunci_lapis = kunci
