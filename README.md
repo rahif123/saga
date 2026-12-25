@@ -1,12 +1,12 @@
-# Saga
+# Tsumii
 
 **Bagaimana rasanya punya teman di laptop yang tahu kamu sedang apa, dan punya pendapat soal itu?**
 
-Saga adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sedang kamu buka, berbicara bahasa Jepang dengan subtitle Indonesia seperti di anime, dan sesekali menyeletuk sendiri: saat kamu kabur dari kodingan ke YouTube, kelamaan main game, atau masih kerja jam satu pagi.
+Tsumii adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sedang kamu buka, berbicara bahasa Jepang dengan subtitle Indonesia seperti di anime, dan sesekali menyeletuk sendiri: saat kamu kabur dari kodingan ke YouTube, kelamaan main game, atau masih kerja jam satu pagi.
 
-![Saga menegur karena pindah ke YouTube](media/kesal.png)
+![Tsumii menegur karena pindah ke YouTube](media/kesal.png)
 
-Saga karakter orisinal. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat shader WebGL, tanpa Live2D.
+Tsumii karakter orisinal. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat shader WebGL, tanpa Live2D.
 
 ## Cara kerja
 
@@ -25,37 +25,41 @@ suara / tulisanmu ────────────────────�
 
 Butuh Windows, Python 3.12 ke atas, Chrome atau Edge, dan [Claude Code](https://claude.com/claude-code) yang sudah login.
 
-Klik dua kali `jalankan.bat`; Saga terbuka di Edge (Firefox tidak mendukung mik dan jendela kecilnya). Tombol **Tempel di layar** memindahkan Saga ke jendela kecil yang selalu di atas.
+Klik dua kali `jalankan.bat`; Tsumii terbuka di Edge (Firefox tidak mendukung mik dan jendela kecilnya). Tombol **Tempel di layar** memindahkan Tsumii ke jendela kecil yang selalu di atas.
 
 Untuk mengatur nama panggilan, suara, jeda, atau daftar rahasia, salin `setelan.contoh.json` menjadi `setelan.json`.
 
 Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo ditulis tangan dan layar tidak dipakai.
 
+### Mengajak bicara lebih dulu
+
+Tsumii menyambung obrolan yang berhenti dan membuka topik baru sendiri, sekitar tiap 2,5 menit. Kalau tidak dijawab, dia makin jarang memulai (sampai sekitar 20 menit sekali). Dia diam saat kamu di aplikasi chat atau rapat, membuka jendela rahasia, atau tidak menyentuh laptop. Atur lewat `jeda_inisiatif_detik`; nilai `0` mematikannya.
+
 ### Subtitle di layar
 
-Saat jendela Saga tertutup aplikasi lain, terjemahannya melayang di bagian bawah layar. Kliknya tembus dan tidak merebut fokus. Kamu tetap bicara atau menulis dalam bahasa Indonesia. Kalau ingin Saga berbicara bahasa Indonesia, ubah `bahasa_suara` menjadi `"id"`.
+Saat jendela Tsumii tertutup aplikasi lain, terjemahannya melayang di bagian bawah layar. Kliknya tembus dan tidak merebut fokus. Kamu tetap bicara atau menulis dalam bahasa Indonesia. Kalau ingin Tsumii berbicara bahasa Indonesia, ubah `bahasa_suara` menjadi `"id"`.
 
 ### Suara ElevenLabs (opsional)
 
-Lebih ekspresif dan cepat. Isi `ELEVENLABS_API_KEY` di `.env` dan id suaranya di `suara_elevenlabs` pada `setelan.json`. Kalau kosong atau jatahnya habis, Saga memakai suara Edge. Untuk jawaban lebih cepat dengan akting lebih datar, ganti `model_elevenlabs` menjadi `eleven_v4_turbo`.
+Lebih ekspresif dan cepat. Isi `ELEVENLABS_API_KEY` di `.env` dan id suaranya di `suara_elevenlabs` pada `setelan.json`. Kalau kosong atau jatahnya habis, Tsumii memakai suara Edge. Untuk jawaban lebih cepat dengan akting lebih datar, ganti `model_elevenlabs` menjadi `eleven_v4_turbo`.
 
 ## Privasi
 
 | Data | Ke mana |
 |---|---|
-| Nama program, judul jendela, lama kegiatan | Claude, hanya saat Saga bicara |
-| Teks jawaban Saga | ElevenLabs atau layanan suara Microsoft Edge |
+| Nama program, judul jendela, lama kegiatan | Claude, hanya saat Tsumii bicara |
+| Teks jawaban Tsumii | ElevenLabs atau layanan suara Microsoft Edge |
 | Suaramu, kalau mik dipakai | Layanan pengenal suara milik browser |
 
-Isi layar dan ketikan tidak pernah dibaca, dan Saga tidak menyimpan catatan aktivitas. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
+Isi layar dan ketikan tidak pernah dibaca, dan Tsumii tidak menyimpan catatan aktivitas. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
 
 Saringan ini berbasis daftar, jadi tidak sempurna. Tambahkan kata milikmu di `setelan.json`.
 
 ## Batasan
 
-- Saga hanya tahu judul jendela, bukan isinya.
+- Tsumii hanya tahu judul jendela, bukan isinya.
 - Tidak bisa dipakai tanpa internet.
-- `edge-tts` memakai layanan Microsoft secara tidak resmi. Kalau layanan itu berubah, Saga memakai suara browser.
+- `edge-tts` memakai layanan Microsoft secara tidak resmi. Kalau layanan itu berubah, Tsumii memakai suara browser.
 
 ## Uji
 

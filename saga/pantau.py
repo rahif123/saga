@@ -1,4 +1,4 @@
-"""Mata Saga: membaca jendela yang sedang aktif di Windows.
+"""Mata Tsumii: membaca jendela yang sedang aktif di Windows.
 
 Yang dibaca hanya nama program, judul jendela, dan lama diam. Tidak ada
 tangkapan layar, ketikan, atau isi berkas. Judul disaring di sini, sebelum
@@ -6,7 +6,9 @@ bagian lain (termasuk Claude) sempat melihatnya.
 """
 import ctypes
 import re
+import random
 import time
+from collections import deque
 from ctypes import wintypes
 from dataclasses import asdict, dataclass
 
@@ -130,8 +132,22 @@ def jendela_aktif():
     return exe, buf.value
 
 
+# Bahan pembuka obrolan. Claude yang merangkai kalimatnya, sesuai watak dan isi obrolan sejauh ini.
+PEMBUKA = (
+    "Tanyakan satu hal yang membuatmu penasaran tentang yang sedang dia kerjakan.",
+    "Tanyakan kabarnya atau harinya, tapi gengsi mengakui kamu ingin tahu.",
+    "Ceritakan kejadian kecil dan lucu dari kehidupanmu sebagai penghuni laptop.",
+    "Ajak dia main tebak-tebakan singkat, satu soal saja.",
+    "Lempar pendapatmu yang keras kepala soal makanan, musik, atau anime, lalu tanya pendapatnya.",
+    "Sambung hal yang pernah dia ceritakan di obrolan ini. Kalau belum ada, tanyakan hobinya.",
+    "Kamu bosan. Cari perhatiannya sambil pura-pura tidak butuh.",
+    "Beri dia tantangan kecil yang sehat, misalnya meregangkan badan atau minum.",
+    "Tanyakan pilihan konyol: dua hal, dia harus pilih satu.",
+)
+
+
 class Pengamat:
-    """Memutuskan KAPAN Saga patut berkomentar. Claude hanya menulis kalimatnya.
+    """Memutuskan KAPAN Tsumii patut berkomentar. Claude hanya menulis kalimatnya.
 
     Aturan ini sengaja berupa kode biasa: gratis, bisa diuji, dan mencegah
     Claude dipanggil setiap kali jendela berganti.
@@ -140,8 +156,17 @@ class Pengamat:
     SANTAI = {"main game", "nonton", "scroll medsos", "belanja"}
     KERJA = {"ngoding", "berkarya", "menulis"}
 
-    def __init__(self, jeda=240, jam=time.monotonic):
-        self.jeda, self.jam = jeda, jam
+    LANJUTAN = 40           # detik hening sebelum menyambung obrolan yang baru berjalan
+    SURUT = 3               # makin sering tidak dijawab, makin jarang membuka obrolan (paling jauh 2^3 kali)
+
+    def __init__(self, jeda=240, jam=time.monotonic, inisiatif=0):
+        self.jeda, self.jam, self.inisiatif = jeda, jam, inisiatif
+        self.tak_dijawab = 0
+        self.menyambung = False
+        self.pembuka = []
+        self.riwayat = deque(maxlen=5)      # (kegiatan, menit), hanya di memori
+        self.tunggu = inisiatif
+        self.hening_sejak = jam()
         self.kategori = None
         self.mulai = jam()
         self.terakhir_bicara = -1e9
@@ -149,13 +174,48 @@ class Pengamat:
         self.pergi_sejak = None
 
     def catat_bicara(self):
-        self.terakhir_bicara = self.jam()
+        self.terakhir_bicara = self.hening_sejak = self.jam()
+        self.tunggu = (self.LANJUTAN if self.menyambung else
+                       self.inisiatif * 2 ** min(self.tak_dijawab, self.SURUT) * random.uniform(.8, 1.2))
+
+    def catat_dijawab(self):
+        """Dia mengajak bicara: obrolan hangat lagi, jadi boleh disambung sekali."""
+        self.tak_dijawab, self.menyambung = 0, True
+        self.catat_bicara()
 
     def lama(self):
         return self.jam() - self.mulai
 
     def amati(self, akt, diam, pukul):
         """Kembalikan alasan berkomentar (str), atau None untuk tetap diam."""
+        return self._kejadian(akt, diam, pukul) or self._buka_obrolan(akt, diam)
+
+    def _buka_obrolan(self, akt, diam):
+        """Mengajak bicara lebih dulu, tanpa menunggu ada kejadian."""
+        if (not self.inisiatif or diam > 120 or akt.rahasia or akt.kategori == "ngobrol"
+                or self.jam() - self.hening_sejak < self.tunggu):
+            return None
+        if self.menyambung:
+            self.menyambung = False
+            alasan = "Obrolan kalian baru berhenti. Sambung topik tadi dengan hal baru, atau tanya balik satu hal."
+        else:
+            if not self.pembuka:
+                self.pembuka = random.sample(PEMBUKA, len(PEMBUKA))
+            alasan = (f"{self._keadaan()} Tidak ada yang menyuruhmu bicara; kamu sendiri yang ingin. Putuskan sendiri "
+                      "apa yang ada di pikiranmu sekarang, dari keadaan tadi atau suasana hatimu. "
+                      f"Kalau buntu: {self.pembuka.pop()}")
+        self.tak_dijawab += 1
+        self.catat_bicara()
+        return alasan
+
+    def _keadaan(self):
+        """Yang disadari Tsumii: lama hening dan urutan kegiatan pengguna."""
+        hening = max(1, round((self.jam() - self.hening_sejak) / 60))
+        urut = [*self.riwayat, (self.kategori, round(self.lama() / 60))]
+        return (f"Sudah {hening} menit kalian sama-sama diam. Kegiatannya berurutan: "
+                + ", lalu ".join(f"{k} {m} menit" for k, m in urut if k) + ".")
+
+    def _kejadian(self, akt, diam, pukul):
         t = self.jam()
         if diam > 300:
             if self.pergi_sejak is None:
@@ -168,6 +228,8 @@ class Pengamat:
             return self._ucap("kembali", f"Dia baru kembali setelah pergi {menit} menit.")
 
         if akt.kategori != self.kategori:
+            if self.kategori and t - self.mulai >= 60:
+                self.riwayat.append((self.kategori, round((t - self.mulai) / 60)))
             self.kategori, self.mulai = akt.kategori, t
             self.sudah.clear()
             return None

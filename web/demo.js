@@ -10,7 +10,7 @@ export const ADEGAN = [
     teks: "Itu urusanmu. Judulnya sengaja tidak kubaca, jadi jangan lihat aku begitu." },
   { tombol: "Masih kerja jam 1 pagi", layar: "Word · laporan.docx · menulis", ekspresi: "khawatir",
     teks: "Sudah jam satu. Laporannya tidak akan lari, tapi badanmu bisa tumbang. Tidur, ya?" },
-  { tombol: "Bilang terima kasih", layar: "Kamu mengajak Saga bicara", ekspresi: "malu",
+  { tombol: "Bilang terima kasih", layar: "Kamu mengajak Tsumii bicara", ekspresi: "malu",
     teks: "A-apa sih, tiba-tiba. Aku cuma kebetulan ada di sini. Sama-sama." },
 ];
 export const JAWAB_DEMO = { ekspresi: "senyum", teks: "Di demo ini aku cuma hafal beberapa kalimat. Pasang aku di laptopmu kalau mau ngobrol sungguhan." };

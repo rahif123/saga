@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 if not exist .venv\Scripts\python.exe (
-  echo Menyiapkan Saga untuk pertama kali...
+  echo Menyiapkan Tsumii untuk pertama kali...
   py -3 -m venv .venv || goto gagal
   .venv\Scripts\python -m pip install -q -r requirements.txt || goto gagal
 )

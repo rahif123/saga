@@ -74,10 +74,10 @@ function selesaiBicara() {
 let ucapan = null;      // { id, antrean, akhir, jalan }
 function ucap(d) {
   if (!sudahBangun) { tertunda = [d]; return; }
-  berhentiBicara();
+  if (!gumaman) berhentiBicara();
   pengenal?.abort();
   saga.ekspresi(d.ekspresi);
-  tulis(d.kalimat ?? d.teks);
+  if (!gumaman) tulis(d.kalimat ?? d.teks);
   aturKeadaan("bicara");
   ucapan = { id: d.id, antrean: [], akhir: false, jalan: false };
   tambah(d);
@@ -101,6 +101,7 @@ function tambah(d) {
 
 async function putar(u) {
   u.jalan = true;
+  await gumaman;            // jangan memotong "んー…" yang sedang diucapkan
   while (ucapan === u && u.antrean.length) {
     const k = u.antrean.shift();
     saga.ekspresi(k.ekspresi);
@@ -112,7 +113,7 @@ async function putar(u) {
   if (ucapan === u && u.akhir) { ucapan = null; subtitelLayar(""); selesaiBicara(); }
 }
 
-// Subtitle melayang hanya bila Saga sedang tertutup aplikasi lain; kalau terlihat, kotak dialognya cukup.
+// Subtitle melayang hanya bila Tsumii sedang tertutup aplikasi lain; kalau terlihat, kotak dialognya cukup.
 let subtitelNyala = localStorage.getItem("subtitel") !== "mati", subtitelTampil = false;
 function subtitelLayar(teks) {
   const isi = subtitelNyala && !pip && !document.hasFocus() ? teks : "";
@@ -131,6 +132,23 @@ $("subtitel").onclick = () => {
   if (!subtitelNyala) subtitelLayar("");
 };
 aturSubtitel();
+
+// Gumaman singkat selagi berpikir: diputar seketika, jawabannya menyusul.
+let gumaman = null;
+function bergumam(d) {
+  if (!sudahBangun || keadaan !== "mikir") return;
+  tulis(d.kalimat, "", d.asli);
+  subtitelLayar(d.kalimat);
+  gumaman = (async () => {
+    const s = konteks.createBufferSource();
+    s.buffer = await konteks.decodeAudioData(Uint8Array.from(atob(d.audio), (c) => c.charCodeAt(0)).buffer);
+    if (keadaan !== "mikir") return;
+    s.connect(analis);
+    sumber = s;
+    await new Promise((ok) => { s.onended = ok; s.start(); });
+    if (sumber === s) sumber = null;
+  })().catch((e) => console.warn("Gumaman dilewati", e)).finally(() => { gumaman = null; });
+}
 
 async function putarSatu({ teks, asli, audio }, u) {
   if (audio) {
@@ -181,7 +199,7 @@ function berhentiBicara() {
 function tanya(teks) {
   berhentiBicara();
   if (DEMO) return ucap(JAWAB_DEMO);
-  if (ws?.readyState !== 1) return tulis("Saga sedang terputus. Pastikan jendela hitamnya masih terbuka.", "galat");
+  if (ws?.readyState !== 1) return tulis("Tsumii sedang terputus. Pastikan jendela hitamnya masih terbuka.", "galat");
   ws.send(JSON.stringify({ jenis: "tanya", teks }));
 }
 
@@ -196,12 +214,12 @@ function dengar() {
   p.lang = "id-ID";
   p.interimResults = true;
   p.onresult = (e) => {
-    if (!hasil) kabari(true);     // Saga jangan menyela orang yang sedang bicara
+    if (!hasil) kabari(true);     // Tsumii jangan menyela orang yang sedang bicara
     hasil = [...e.results].map((r) => r[0].transcript).join(" ").trim();
     if (keadaan === "dengar") tulis("Kamu: " + hasil, "mikir");
-    // Browser menunggu lama sebelum yakin kamu selesai; 0,8 detik hening sudah cukup.
+    // Browser menunggu lama sebelum yakin kamu selesai; 0,6 detik hening sudah cukup.
     clearTimeout(hening);
-    hening = setTimeout(() => p.abort(), 800);
+    hening = setTimeout(() => p.abort(), 600);
   };
   p.onerror = (e) => { galat = e.error; };
   p.onend = () => {
@@ -246,9 +264,9 @@ function tampilLayar(d) {
   $("pantau").textContent = memantau ? "Jeda pantauan" : "Lanjutkan pantauan";
   $("pantau").setAttribute("aria-pressed", memantau);
   const a = d.aktivitas;
-  $("layar").textContent = !memantau ? "Pantauan dijeda. Saga tidak melihat apa pun."
-    : !a ? "Saga belum melihat jendela lain."
-    : `Saga melihat: ${a.program} · ${a.rahasia ? "judul disembunyikan" : a.judul || "tanpa judul"} · ${a.kategori} ${Math.floor(d.lama / 60)} mnt`;
+  $("layar").textContent = !memantau ? "Pantauan dijeda. Tsumii tidak melihat apa pun."
+    : !a ? "Tsumii belum melihat jendela lain."
+    : `Tsumii melihat: ${a.program} · ${a.rahasia ? "judul disembunyikan" : a.judul || "tanpa judul"} · ${a.kategori} ${Math.floor(d.lama / 60)} mnt`;
 }
 
 function sambung() {
@@ -261,7 +279,8 @@ function sambung() {
       aturKeadaan("mikir");
       tulis("…", "mikir");
     }
-    else if (d.jenis === "tulis") { if (keadaan === "mikir") { tulis(d.kalimat); saga.ekspresi(d.ekspresi); } }
+    else if (d.jenis === "gumam") bergumam(d);
+    else if (d.jenis === "tulis") { if (keadaan === "mikir" && !gumaman) { tulis(d.kalimat); saga.ekspresi(d.ekspresi); } }
     else if (d.jenis === "ucap") ucap(d);
     else if (d.jenis === "lanjut" || d.jenis === "selesai") lanjut(d);
     else if (d.jenis === "galat") { aturKeadaan("diam"); $("terus").checked = false; tulis(d.teks, "galat"); saga.ekspresi("khawatir"); }
@@ -284,7 +303,7 @@ if ("documentPictureInPicture" in window) {
     const l = w.document.createElement("link");
     l.rel = "stylesheet"; l.href = new URL("gaya.css", location.href);
     w.document.head.append(l);
-    w.document.title = "Saga · mini";
+    w.document.title = "Tsumii · mini";
     w.document.body.className = "mini";
     w.document.body.append($("panggung"));
     pip = w;
@@ -312,7 +331,7 @@ if (DEMO) {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = a.tombol;
-    b.onclick = () => { $("layar").textContent = "Saga melihat (pura-pura): " + a.layar; ucap(a); };
+    b.onclick = () => { $("layar").textContent = "Tsumii melihat (pura-pura): " + a.layar; ucap(a); };
     $("pilihan").append(b);
   }
 } else sambung();

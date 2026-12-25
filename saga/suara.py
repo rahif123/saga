@@ -1,9 +1,10 @@
-"""Mulut Saga: teks menjadi MP3.
+"""Mulut Tsumii: teks menjadi MP3.
 
 Suara utama ElevenLabs (lebih ekspresif), bila kunci dan id suaranya ada.
 Bila tidak ada, gagal, atau jatahnya habis: suara stok Microsoft Edge.
 """
 import asyncio
+import hashlib
 import os
 import re
 from pathlib import Path
@@ -11,12 +12,16 @@ from pathlib import Path
 import aiohttp
 import edge_tts
 
-from .otak import JEPANG
+from .otak import AKAR, JEPANG
 
 ALAMAT = "https://api.elevenlabs.io"
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
-ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "kaget": "[surprised]",
+ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "tertawa": "[laughs]", "kaget": "[surprised]",
           "khawatir": "[gently]", "ngantuk": "[sleepily]"}
+
+# Gumaman pendek selagi berpikir. Direkam sekali, lalu diputar dari laptop tanpa menunggu jaringan.
+GUMAM = [("んー……。", "Hmm..."), ("えっとね……。", "Gini, ya..."), ("そうねえ……。", "Gimana, ya..."),
+         ("あのね……。", "Jadi gini..."), ("ん？そうね……。", "Hm? Iya, ya...")]
 
 
 def baca_env(berkas):
@@ -33,7 +38,7 @@ def baca_env(berkas):
 def kalimat_jadi(teks, selesai=False, minimal=22, awal=True):
     """Ambil kalimat yang sudah utuh dari teks yang masih mengalir: (daftar, sisa).
 
-    Kalimat pertama boleh pendek supaya Saga cepat mulai bicara; berikutnya
+    Kalimat pertama boleh pendek supaya Tsumii cepat mulai bicara; berikutnya
     digabung bila terlalu pendek agar nadanya tidak terpotong-potong.
     """
     hasil, mulai = [], 0
@@ -86,6 +91,24 @@ class Suara:
         if self.sesi:
             await self.sesi.close()
 
+    async def rekam_gumam(self, folder=AKAR / ".cache-suara"):
+        """[(ucapan, subtitle, mp3)] dari cache; yang belum ada dibuat sekali saja."""
+        hasil = []
+        for ucapan, subtitle in GUMAM if self.utama else ():
+            sidik = f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
+            berkas = folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
+            try:
+                if not berkas.exists():
+                    async with self.jatah:
+                        mp3 = await asyncio.wait_for(self._elevenlabs(ucapan, "netral"), 10)
+                    folder.mkdir(exist_ok=True)
+                    berkas.write_bytes(mp3)
+                hasil.append((ucapan, subtitle, berkas.read_bytes()))
+            except Exception as e:
+                print(f"[suara] gumaman dilewati: {type(e).__name__}: {e}")
+                break
+        return hasil
+
     async def ucapkan(self, teks, ekspresi="netral"):
         """MP3 (bytes), atau None bila semua gagal; halaman lalu memakai suara browser."""
         if self.utama:
@@ -102,7 +125,7 @@ class Suara:
 
     async def _elevenlabs(self, teks, ekspresi):
         isi = {"text": f"{ARAHAN.get(ekspresi, '')} {teks}".strip(), "language_code": "ja" if JEPANG.search(teks) else "id",
-               "model_id": self.s.get("model_elevenlabs", "eleven_v4"),
+               "model_id": self.s.get("model_elevenlabs", "eleven_v4_turbo"),
                "voice_settings": {"stability": self.s.get("kestabilan_suara", 0.2), "similarity_boost": 1.0}}
         async with self._sesi().post(
                 f"{self.alamat}/v1/text-to-speech/{self.id}/stream", json=isi,

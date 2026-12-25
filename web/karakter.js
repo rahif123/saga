@@ -1,4 +1,4 @@
-// Saga digerakkan dari SATU ilustrasi (saga.webp): tiap titik layar dihitung
+// Tsumii digerakkan dari SATU ilustrasi (saga.webp): tiap titik layar dihitung
 // mundur ke titik asalnya di gambar, lalu gambarnya dilenturkan di GPU.
 // Koordinat memakai piksel ilustrasi asli; potongan webp mulai dari x = 300.
 
@@ -9,6 +9,7 @@ const EKSPRESI = {
   kesal:    { kelopak: .06, bawah: .06, alis: 9,   tekuk: -5, senyum: -9,  buka: .1,  rona: .1,   miring: 0,  lirik: 0, dekor: "kesal" },
   malu:     { kelopak: .16, bawah: .1,  alis: -4,  tekuk: 20, senyum: -4,  buka: .16, rona: 1,    miring: 3,  lirik: 1, dekor: "malu" },
   senyum:   { kelopak: .08, bawah: .26, alis: -14, tekuk: 14, senyum: 14,  buka: .1,  rona: .35,  miring: -2, lirik: 0 },
+  tertawa:  { kelopak: 1,   bawah: .66, alis: -18, tekuk: 14, senyum: 15,  buka: .3,  rona: .45,  miring: -3, lirik: 0 },
   kaget:    { kelopak: -.1, bawah: 0,   alis: -24, tekuk: 12, senyum: 0,   buka: .95, rona: 0,    miring: -5, lirik: 0, dekor: "kaget" },
   khawatir: { kelopak: .08, bawah: .04, alis: -8,  tekuk: 26, senyum: -10, buka: .12, rona: -.1,  miring: 2,  lirik: 0 },
   ngantuk:  { kelopak: .5,  bawah: .08, alis: -6,  tekuk: 14, senyum: -2,  buka: .1,  rona: -.2,  miring: 4,  lirik: 0, dekor: "ngantuk" },
@@ -40,24 +41,53 @@ float ruas(float x, vec4 o, vec4 s){
   return mix(s.z, s.w, (x-o.z)/(o.w-o.z));
 }
 
-float tirai = 0.;               // bagian kelopak yang baru terlihat saat mata menutup
-// Satu mata. Garis bulu mata mengikuti parabola t; tinggi bukaan menyempit di kedua sudut.
+float tirai = 0.;               // kulit kelopak yang menutupi bola mata
+float teduh = 0.;               // 0 di lipatan kelopak, 1 di tepi bulu mata
+float garis = 0.;               // garis bulu mata saat terpejam
+
+// Bentuk bukaan di titik x: garis atas mengikuti parabola t, tingginya menyempit di kedua sudut.
+void bukaan(float x, vec2 ujung, vec3 t, float tinggi, out float e, out float atas, out float buka){
+  float s = clamp((x-ujung.x)/(ujung.y-ujung.x), 0., 1.), du = x-t.x;
+  e = 4.*s*(1.-s);
+  atas = t.y + t.z*du*du + (t.x < 600. ? .19*du : 0.);
+  buka = tinggi*pow(e,.4);
+}
+float ruasGaris(vec2 q, vec2 a, vec2 b, float tebal){
+  vec2 d = b-a; float h = clamp(dot(q-a,d)/dot(d,d),0.,1.);
+  return 1.-smoothstep(tebal*(1.-h)-1., tebal*(1.-h)+3., length(q-a-d*h));
+}
+
 vec2 mata(vec2 q, vec2 ujung, vec3 t, float tinggi){
-  float s = (q.x-ujung.x)/(ujung.y-ujung.x);
-  if (s <= 0. || s >= 1.) return q;
-  float e = 4.*s*(1.-s), du = q.x-t.x;
-  float atas = t.y + t.z*du*du + (t.x < 600. ? .19*du : 0.);
-  float buka = tinggi*pow(e,.4), dasar = atas+buka;
-  float tutup = clamp(matanya.x,-.12,1.);
-  float dasarBaru = dasar - buka*matanya.y*(1.-max(tutup,0.));
-  float atasBaru = mix(atas, dasarBaru, tutup);
-  float tebal = 52., kulit = atas-tebal-44.;
-  if (q.y > kulit && q.y < atasBaru-tebal) {        // kulit kelopak tertarik turun
-    tirai = max(tirai, smoothstep(atas-tebal-30., atas-tebal+25., q.y)*smoothstep(.02,.3,e));
-    return vec2(q.x, mix(kulit, atas-tebal, (q.y-kulit)/(atasBaru-tebal-kulit)));
+  float tutup = clamp(matanya.x,-.12,1.), rapat = max(tutup,0.), m = smoothstep(.04,.3,tutup);
+  // bulu lentik di sudut luar, hanya saat hampir terpejam
+  float luar = t.x < 600. ? -1. : 1.;
+  if (rapat > .5) for (int i = 0; i < 3; i++) {
+    float x = mix(t.x, luar < 0. ? ujung.x : ujung.y, .52+.17*float(i)), e, at, bk;
+    bukaan(x, ujung, t, tinggi, e, at, bk);
+    vec2 a = vec2(x, mix(at, at+mix(bk, tinggi*(.4*e+.4), smoothstep(.45,1.,rapat))*(1.-matanya.y), tutup)-7.);
+    garis = max(garis, ruasGaris(q, a, a+vec2(luar*(20.+7.*float(i)), 33.-6.*float(i)), 8.)*smoothstep(.6,.95,rapat));
   }
-  if (q.y >= atasBaru-tebal && q.y < atasBaru)      // bulu mata ikut turun utuh
-    return vec2(q.x, q.y-atasBaru+atas);
+  if (q.x <= ujung.x || q.x >= ujung.y) return q;
+  float e, atas, buka;
+  bukaan(q.x, ujung, t, tinggi, e, atas, buka);
+  // saat terpejam garisnya melandai di kedua sudut, tidak lagi mengikuti lengkung bola mata
+  float landai = smoothstep(.45,1.,rapat), bukaBaru = mix(buka, tinggi*(.4*e+.4), landai);
+  float dasar = atas+buka, dasarBaru = atas+bukaBaru*(1.-matanya.y), atasBaru = mix(atas, dasarBaru, tutup);
+  float tebal = 52., pinggir = smoothstep(.01,.2,e);
+
+  // Kelopak: kulit polos menutup dari garis mata lama sampai garis baru, lalu bulu mata di tepinya.
+  float setebal = mix(40., mix(3.,21.,sqrt(e)), smoothstep(0.,.8,rapat));
+  tirai = max(tirai, m*pinggir*smoothstep(atas-tebal-6., atas-tebal+16., q.y)*(1.-smoothstep(atasBaru-6., atasBaru, q.y)));
+  tirai = max(tirai, max(smoothstep(.25,.5,matanya.y), landai)*smoothstep(0.,.1,e)*smoothstep(dasarBaru-2., dasarBaru+4., q.y)*(1.-smoothstep(dasar+4., dasar+46., q.y)));
+  if (q.y < atasBaru) teduh = m*smoothstep(atas-tebal, atasBaru, q.y);
+  garis = max(garis, m*smoothstep(0.,.05,e)*smoothstep(atasBaru-setebal-3., atasBaru-setebal+3., q.y)*(1.-smoothstep(atasBaru-1., atasBaru+4., q.y)));
+
+  float kulit = atas-tebal-44.;
+  if (m < 1.) {
+    if (q.y > kulit && q.y < atasBaru-tebal)
+      return vec2(q.x, mix(kulit, atas-tebal, (q.y-kulit)/(atasBaru-tebal-kulit)));
+    if (q.y >= atasBaru-tebal && q.y < atasBaru) return vec2(q.x, q.y-atasBaru+atas);
+  }
   if (q.y >= atasBaru && q.y < dasarBaru) {         // bola mata: hanya melirik
     float tepi = smoothstep(0.,.5,e)*smoothstep(0.,12.,q.y-atasBaru+8.);
     return q - vec2(matanya.z*tepi, matanya.w*tepi*smoothstep(0.,30.,dasarBaru-q.y));
@@ -116,13 +146,14 @@ void main(){
   vec3 w3 = c.rgb/max(c.a,.001);
   w3 = mix(w3, vec3(.42,.17,.2), gelap*.8);
 
-  w3 = mix(w3, vec3(.965,.80,.765), tirai*.82);
+  w3 = mix(w3, mix(vec3(.957,.845,.81), vec3(.925,.735,.71), teduh*teduh*.75), tirai);
 
   // rona hanya di kulit, tidak di rambut
   float kulit = smoothstep(.72,.86,w3.r)*smoothstep(.03,.1,w3.r-w3.b);
   float pipi = bukit(asal-vec2(370.,595.), vec2(135.,75.)) + bukit(asal-vec2(905.,600.), vec2(165.,80.));
   if (lain.x > 0.) w3 = mix(w3, w3*vec3(1.,.74,.74), min(pipi*lain.x,1.)*kulit*.85);
   else w3 = mix(w3, vec3(.984,.862,.83), min(-pipi*lain.x,1.)*kulit*.9);
+  w3 = mix(w3, vec3(.14,.075,.1), garis);
   gl_FragColor = vec4(w3*c.a, c.a);
 }`.replace("void main(){", "mat2 transpose2(mat2 m){ return mat2(m[0][0], m[1][0], m[0][1], m[1][1]); }\nvoid main(){");
 
@@ -134,7 +165,7 @@ export class Karakter {
     this.kanvas.width = LEBAR;
     this.kanvas.height = TINGGI;
     this.kanvas.setAttribute("role", "img");
-    this.kanvas.setAttribute("aria-label", "Saga, gadis anime berambut hitam keunguan dan bermata emas");
+    this.kanvas.setAttribute("aria-label", "Tsumii, gadis anime berambut hitam keunguan dan bermata emas");
     wadah.replaceChildren(this.kanvas);
     this.wadah = wadah;
     this.kini = { ...EKSPRESI.netral };
@@ -143,7 +174,7 @@ export class Karakter {
     this.pandang = { x: 0, y: 0 };
     this.kepala = { x: 0, y: 0 };
     this.rambut = { x: 0, v: 0 };
-    this.kedip = { mulai: -1, berikut: 1.5 };
+    this.kedip = { mulai: -9, berikut: 1.5, lama: 1 };
     this.lirikan = { x: 0, y: 0, berikut: 2 };
     this.tenang = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.lalu = 0;
@@ -164,7 +195,7 @@ export class Karakter {
   bangun(gambar) {
     const gl = this.kanvas.getContext("webgl", { premultipliedAlpha: true, antialias: false });
     if (!gl) {      // tanpa WebGL: ilustrasi diam lebih baik daripada kosong
-      gambar.alt = "Saga";
+      gambar.alt = "Tsumii";
       this.wadah.replaceChildren(gambar);
       return;
     }
@@ -194,7 +225,9 @@ export class Karakter {
   }
 
   ekspresi(nama) {
-    this.tuju = EKSPRESI[nama] ?? EKSPRESI.netral;
+    const baru = EKSPRESI[nama] ?? EKSPRESI.netral;
+    if (baru !== this.tuju) this.kedip.berikut = this.lalu;      // orang berkedip saat raut mukanya berganti
+    this.tuju = baru;
     this.wadah.dataset.dekor = this.tuju.dekor ?? "";
   }
   lihat(x, y) { this.pandang = { x: jepit(x, -1, 1), y: jepit(y, -1, 1) }; }
@@ -222,17 +255,21 @@ export class Karakter {
     r.x = jepit(r.x + r.v * dt, -14, 14);
     this.rotLama = rot;
 
-    let tutup = 0;
-    if (t > this.kedip.berikut) { this.kedip.mulai = t; this.kedip.berikut = t + (Math.random() < .15 ? .32 : 2 + Math.random() * 4); }
-    const u = (t - this.kedip.mulai) / .2;
-    if (this.kedip.mulai >= 0 && u < 1) tutup = Math.min(1, Math.sin(u * Math.PI) * 1.25);
+    // Kedip: menutup cepat, tertahan sebentar, membuka lebih pelan. Kadang dua kali, kadang lama.
+    if (t > this.kedip.berikut) {
+      const acak = Math.random(), sayu = this.tuju.kelopak > .3 || this.tuju.lirik > .5;
+      this.kedip = { mulai: t, lama: acak < (sayu ? .5 : .12) ? 2.6 : 1, berikut: t + (acak > .82 ? .34 : 1.8 + Math.random() * 3.2) };
+    }
+    const u = t - this.kedip.mulai, tahan = .045 * this.kedip.lama ** 2;
+    const halus = (x) => { x = jepit(x, 0, 1); return x * x * (3 - 2 * x); };
+    const tutup = halus(u / .075) * (1 - halus((u - .075 - tahan) / (.15 * this.kedip.lama)));
 
     const gl = this.gl;
     if (!gl) return;
     const ayun = (r.x + Math.sin(t * 1.3) * 2.2) * gerak, napas = Math.sin(t * 1.9) * 2.2 * gerak;
     gl.uniform4f(this.u.kepala, h.x, h.y - this.mulut * 2 * gerak - napas * .5, rot * Math.PI / 180, ayun);
-    gl.uniform4f(this.u.matanya, k.kelopak + (1 - k.kelopak) * tutup, k.bawah, px * 17, py * 9);
-    gl.uniform4f(this.u.alisMulut, k.alis, k.tekuk, k.senyum, Math.max(k.buka, .1 + this.mulut * 1.25));
+    gl.uniform4f(this.u.matanya, k.kelopak + (1 - k.kelopak) * tutup, k.bawah + (1 - k.bawah) * .1 * tutup, px * 17, py * 9);
+    gl.uniform4f(this.u.alisMulut, k.alis + tutup * 5, k.tekuk, k.senyum, Math.max(k.buka, .1 + this.mulut * 1.25));
     gl.uniform2f(this.u.lain, k.rona, napas);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

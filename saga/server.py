@@ -1,8 +1,9 @@
-"""Server lokal Saga. Hanya mendengarkan di 127.0.0.1."""
+"""Server lokal Tsumii. Hanya mendengarkan di 127.0.0.1."""
 import asyncio
 import base64
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -27,19 +28,21 @@ def baca_setelan():
     return s
 
 
-class Saga:
+class Tsumii:
     def __init__(self, setelan):
         self.s = setelan
         self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"],
                          setelan["bahasa_suara"])
         self.suara = Suara(setelan)
-        self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"])
+        self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
         self.klien = set()
         self.memantau = True
         self.aktivitas = None
         self.didengar = False   # pengguna sedang bicara ke mik
         self.tugas = None
         self.nomor = 0
+        self.gumam = []
+        self.gumam_lalu = None
         self.subtitel = None    # proses subtitle melayang
 
     async def siarkan(self, data):
@@ -67,8 +70,14 @@ class Saga:
                 "aktivitas": self.aktivitas.untuk_layar() if self.aktivitas else None,
                 "lama": int(self.pengamat.lama())}
 
-    async def bicara(self, pesan):
+    async def bicara(self, pesan, bergumam=False):
         await self.siarkan({"jenis": "mikir"})
+        pilihan = [g for g in self.gumam if g is not self.gumam_lalu]
+        if bergumam and pilihan:
+            self.gumam_lalu = random.choice(pilihan)
+            ucapan, subtitle, mp3 = self.gumam_lalu
+            await self.siarkan({"jenis": "gumam", "asli": ucapan, "kalimat": subtitle,
+                                "audio": base64.b64encode(mp3).decode()})
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), datetime.now().strftime("%H:%M"))
         self.nomor += 1
@@ -77,9 +86,15 @@ class Saga:
         antre = asyncio.Queue()     # (ekspresi, ucapan, subtitle, tugas suara), None = habis
         semua, diproses = [], 0
 
-        def masukkan(ekspresi, ucapan, subtitle):
+        awalan = {}                 # suara yang dibuat sebelum subtitlenya selesai ditulis
+
+        def buat_suara(ekspresi, ucapan):
             t = asyncio.create_task(self.suara.ucapkan(ucapan, ekspresi))
             semua.append(t)
+            return t
+
+        def masukkan(ekspresi, ucapan, subtitle):
+            t = awalan.pop(ucapan, None) or buat_suara(ekspresi, ucapan)
             antre.put_nowait((ekspresi, ucapan, subtitle, t))
 
         def olah(teks, selesai=False):
@@ -90,6 +105,11 @@ class Saga:
                 diproses += terpakai
                 for ekspresi, ucapan, subtitle in jadi:
                     masukkan(ekspresi, ucapan, subtitle)
+                jepang, pisah, _ = teks[diproses:].partition("||")
+                if pisah:
+                    ekspresi, ucapan = urai(jepang)
+                    if ucapan and ucapan not in awalan:
+                        awalan[ucapan] = buat_suara(ekspresi, ucapan)
                 return
             tanda = re.match(r"\s*\[\w+\]", teks)
             if not tanda and not selesai and len(teks) < 24:
@@ -136,19 +156,21 @@ class Saga:
 
     def mulai_bicara(self, pesan, dari_pengguna=False):
         """Pertanyaan pengguna memotong ucapan yang berjalan; celetukan mengalah."""
+        if dari_pengguna:
+            self.pengamat.catat_dijawab()
         if self.tugas and not self.tugas.done():
             if not dari_pengguna:
                 return
             self.tugas.cancel()
         elif self.didengar and not dari_pengguna:
             return
-        self.tugas = asyncio.create_task(self.bicara(pesan))
+        self.tugas = asyncio.create_task(self.bicara(pesan, bergumam=dari_pengguna))
 
     def lihat(self):
         """Satu kedipan: perbarui aktivitas, kembalikan alasan berkomentar bila ada."""
         mentah = pantau.jendela_aktif()
-        # Jendela Saga sendiri tidak dihitung, supaya kegiatan sebelumnya tetap teringat.
-        if mentah and not mentah[1].startswith("Saga ·"):
+        # Jendela Tsumii sendiri tidak dihitung, supaya kegiatan sebelumnya tetap teringat.
+        if mentah and not mentah[1].startswith("Tsumii ·"):
             self.aktivitas = pantau.saring(*mentah, self.s["aplikasi_rahasia"], self.s["kata_rahasia"])
         if not self.aktivitas:
             return None
@@ -159,6 +181,8 @@ class Saga:
             await asyncio.sleep(1)
             if not (self.memantau and self.klien):
                 continue
+            if self.didengar or (self.tugas and not self.tugas.done()):
+                self.pengamat.hening_sejak = time.monotonic()       # sedang mengobrol, bukan hening
             try:
                 alasan = self.lihat()
             except Exception as e:  # satu jendela aneh tidak boleh mematikan pemantau
@@ -169,7 +193,7 @@ class Saga:
                 self.mulai_bicara(f"<kejadian>{alasan}</kejadian>")
 
 
-KUNCI = web.AppKey("saga", Saga)
+KUNCI = web.AppKey("saga", Tsumii)
 
 
 async def ws_masuk(req):
@@ -220,18 +244,23 @@ async def jaga_inang(request, handler):  # nama parameter ditentukan aiohttp
 
 def buat_app(setelan=None, pantau_nyala=True):
     app = web.Application(middlewares=[jaga_inang])
-    saga = app[KUNCI] = Saga(setelan or baca_setelan())
+    saga = app[KUNCI] = Tsumii(setelan or baca_setelan())
 
     async def hidup(_):
         t = asyncio.create_task(saga.pantau_terus()) if pantau_nyala else None
-        if pantau_nyala:
+
+        async def pemanasan():
             try:
                 await saga.otak.hangatkan()
             except OtakGagal as e:
                 print(f"[otak] {e}")
+            if saga.s["bahasa_suara"] == "ja":
+                saga.gumam = await saga.suara.rekam_gumam()
+        panas = asyncio.create_task(pemanasan()) if pantau_nyala else None
         yield
-        if t:
-            t.cancel()
+        for x in (t, panas):
+            if x:
+                x.cancel()
         await saga.otak.tutup()
         await saga.suara.tutup()
         if saga.subtitel and saga.subtitel.returncode is None:
@@ -249,7 +278,7 @@ def buat_app(setelan=None, pantau_nyala=True):
 
 def main():
     baca_env(AKAR / ".env")
-    print(f"Saga bangun di http://127.0.0.1:{PORT}  (Ctrl+C untuk menidurkannya)")
+    print(f"Tsumii bangun di http://127.0.0.1:{PORT}  (Ctrl+C untuk menidurkannya)")
     web.run_app(buat_app(), host="127.0.0.1", port=PORT, print=None)
 
 

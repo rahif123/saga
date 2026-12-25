@@ -24,7 +24,7 @@ class Layar:
         semula = u.GetForegroundWindow()
         self.akar = tk.Tk()
         self.akar.withdraw()        # gaya jendela dipasang dulu, baru ditampilkan
-        self.akar.title("Saga · subtitle")
+        self.akar.title("Tsumii · subtitle")
         self.akar.overrideredirect(True)
         self.akar.attributes("-topmost", True, "-transparentcolor", KUNCI)
         self.l, t = self.akar.winfo_screenwidth(), self.akar.winfo_screenheight()

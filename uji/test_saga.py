@@ -1,5 +1,7 @@
 import asyncio
+import tempfile
 import unittest
+from pathlib import Path
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
@@ -65,6 +67,35 @@ class Komentar(unittest.TestCase):
     def test_larut(self):
         self.assertTrue(any("jam 1" in a for a in self.jalan("ngoding", 1000, pukul=1)))
 
+    def test_membuka_obrolan_lalu_surut(self):
+        self.p = Pengamat(jeda=240, jam=lambda: self.t, inisiatif=100)
+        kapan = [i for i in range(4000) if self.jalan("browsing", 1)]
+        self.assertTrue(80 <= kapan[0] <= 121)
+        selisih = [b - a for a, b in zip(kapan, kapan[1:])]
+        self.assertGreater(selisih[1], selisih[0])          # diabaikan: makin jarang
+        self.assertTrue(all(640 <= x <= 961 for x in selisih[2:]))
+
+    def test_sadar_urutan_kegiatan(self):
+        self.p = Pengamat(jeda=1e6, jam=lambda: self.t, inisiatif=400)
+        self.p.catat_bicara()
+        self.jalan("ngoding", 180)
+        a = self.jalan("browsing", 320)[0]
+        self.assertIn("ngoding 3 menit, lalu browsing", a)
+        self.assertRegex(a, r"Sudah [5-8] menit")
+
+    def test_menyambung_obrolan_sekali(self):
+        self.p = Pengamat(jeda=240, jam=lambda: self.t, inisiatif=100)
+        self.p.catat_dijawab()
+        self.assertEqual(self.jalan("browsing", 39), [])
+        self.assertIn("Sambung", self.jalan("browsing", 2)[0])
+        self.assertEqual(self.jalan("browsing", 100), [])
+
+    def test_tidak_membuka_obrolan_saat_sibuk(self):
+        self.p = Pengamat(jeda=240, jam=lambda: self.t, inisiatif=100)
+        self.assertEqual(self.jalan("ngobrol", 900), [])
+        self.assertEqual(self.jalan("browsing", 900, rahasia=True), [])
+        self.assertEqual(self.jalan("browsing", 900, diam=200), [])
+
     def test_kembali(self):
         self.jalan("ngoding", 30)
         self.t += 900
@@ -111,13 +142,27 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hasil, b"abcd")
         self.assertEqual(diterima[0][:2], ("v1", "uji"))
         self.assertEqual(diterima[0][2]["text"], "[annoyed] Dasar.")
-        self.assertEqual(diterima[0][2]["model_id"], "eleven_v4")
+        self.assertEqual(diterima[0][2]["model_id"], "eleven_v4_turbo")
         self.assertTrue(s.utama)
 
     async def test_jatah_habis_pindah_ke_edge(self):
         hasil, _, s = await self.jalankan(401, b'{"detail":{"status":"quota_exceeded"}}')
         self.assertEqual(hasil, b"edge")
         self.assertFalse(s.utama)
+
+    async def test_gumam_direkam_sekali(self):
+        s, panggilan = Suara({"suara_elevenlabs": "v1"}), []
+        s.kunci = "uji"
+
+        async def rekam(teks, _):
+            panggilan.append(teks)
+            return b"mp3"
+        s._elevenlabs = rekam
+        with tempfile.TemporaryDirectory() as d:
+            satu = await s.rekam_gumam(Path(d))
+            dua = await s.rekam_gumam(Path(d))
+        self.assertEqual(satu, dua)
+        self.assertEqual(len(panggilan), len(satu))
 
     async def test_paling_banyak_dua_sekaligus(self):
         s = Suara({"suara_elevenlabs": "v1"})
@@ -158,7 +203,7 @@ class Dwibahasa(unittest.TestCase):
 
 class Aliran(unittest.IsolatedAsyncioTestCase):
     async def test_jepang_dengan_subtitle(self):
-        s = server.Saga({**server.baca_setelan(), "bahasa_suara": "ja"})
+        s = server.Tsumii({**server.baca_setelan(), "bahasa_suara": "ja"})
         keluar, diucapkan = [], []
 
         async def pikir(_, mengalir):
@@ -175,12 +220,13 @@ class Aliran(unittest.IsolatedAsyncioTestCase):
             keluar.append(d)
         s.otak.pikir, s.suara.ucapkan, s.siarkan = pikir, ucapkan, siarkan
         await s.bicara("x")
+        self.assertEqual(len(diucapkan), 2)     # dimulai lebih awal, tapi tidak dibuat dua kali
         self.assertEqual(diucapkan, [("遅い!", "kesal"), ("待ってないし。", "malu")])
         self.assertEqual([(d["kalimat"], d["asli"], d["ekspresi"]) for d in keluar if "audio" in d],
                          [("Lama!", "遅い!", "kesal"), ("Aku nggak nungguin, kok.", "待ってないし。", "malu")])
 
     async def test_kalimat_pertama_tidak_menunggu_jawaban_utuh(self):
-        s = server.Saga({**server.baca_setelan(), "bahasa_suara": "id"})
+        s = server.Tsumii({**server.baca_setelan(), "bahasa_suara": "id"})
         keluar, saat_kalimat_pertama = [], []
 
         async def pikir(_, mengalir):
@@ -207,10 +253,10 @@ class Aliran(unittest.IsolatedAsyncioTestCase):
 
 class Giliran(unittest.IsolatedAsyncioTestCase):
     async def test_pengguna_memotong_celetukan_mengalah(self):
-        s = server.Saga(server.baca_setelan())
+        s = server.Tsumii(server.baca_setelan())
         masuk = []
 
-        async def lambat(pesan):
+        async def lambat(pesan, bergumam=False):
             masuk.append(pesan)
             await asyncio.sleep(9)
         s.bicara = lambat
