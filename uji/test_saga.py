@@ -274,9 +274,9 @@ class IngatanUji(unittest.TestCase):
     def test_rahasia_ditolak_dan_yang_mirip_tidak_menumpuk(self):
         self.assertFalse(self.buku.catat("password wifi-nya kucing123"))
         self.assertFalse(self.buku.catat("nomornya 0812 3456 7890"))
-        self.buku.catat("Tenggat laporan KP tanggal 15 Januari")
-        self.buku.catat("Tenggat laporan KP tanggal 20 Januari")
-        self.assertEqual([c["teks"] for c in self.buku.d["catatan"]], ["Tenggat laporan KP tanggal 20 Januari"])
+        self.buku.catat("Tenggat tugas akhir tanggal 15 Januari")
+        self.buku.catat("Tenggat tugas akhir tanggal 20 Januari")
+        self.assertEqual([c["teks"] for c in self.buku.d["catatan"]], ["Tenggat tugas akhir tanggal 20 Januari"])
 
     def test_lupa_semua_harus_diminta_pengguna(self):
         self.buku.catat("Punya kucing bernama Moci")
