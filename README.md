@@ -33,9 +33,14 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 |---|---|
 | Klik badannya | Menulis ke Tsumii, atau memotong ucapannya |
 | Geser | Memindahkannya sepanjang tepi bawah layar |
-| Klik kanan | Mik, jeda pantauan, ukuran, tidurkan |
+| Klik kanan, lalu **Dengarkan aku** | Mengobrol lewat suara |
+| Klik kanan | Jeda pantauan, ukuran, pindah sisi, tidurkan |
 
-Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit. Mik memakai pengenal suara Edge, jadi membuka satu jendela kecil. Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
+Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.
+
+**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Tanda mik di sampingnya selalu tampak selama dia mendengar, dan telinganya ditutup selagi dia sendiri bicara.
+
+Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
 
 Untuk mengatur nama panggilan, suara, jeda, atau daftar rahasia, salin `setelan.contoh.json` menjadi `setelan.json`.
 

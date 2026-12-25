@@ -47,6 +47,7 @@ class Tsumii:
         self.gumam_lalu = None
         self.badan = self.job = None    # proses badan di pojok layar
         self.subtitel = None    # proses subtitle melayang
+        self.telinga = self.job_telinga = None  # proses pendengar mik
 
     async def siarkan(self, data):
         for ws in list(self.klien):
@@ -60,6 +61,49 @@ class Tsumii:
             sys.executable, "-m", "saga.pojok", cwd=AKAR, env={**os.environ, "SAGA_PORT": str(PORT)},
             creationflags=0x08000000)
         self.job = ikat_umur(self.badan.pid)
+
+    async def pasang_telinga(self, nyala):
+        """Mik hanya menyala atas permintaan pengguna, dan prosesnya benar-benar berakhir saat dimatikan."""
+        hidup = self.telinga and self.telinga.returncode is None
+        if nyala and not hidup:
+            self.telinga = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "saga.telinga", self.s["model_telinga"], self.s["nama_karakter"], cwd=AKAR,
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                env={**os.environ, "HF_HUB_DISABLE_TELEMETRY": "1"}, creationflags=0x08000000)
+            self.job_telinga = ikat_umur(self.telinga.pid)
+            await self.siarkan({"jenis": "telinga", "keadaan": "menyiapkan"})
+            self.simak = asyncio.create_task(self._simak(self.telinga))
+        elif hidup and not nyala:
+            self.telinga.stdin.close()
+            self.telinga.terminate()
+
+    async def _simak(self, proses):
+        async for baris in proses.stdout:
+            try:
+                d = json.loads(baris)
+            except ValueError:
+                continue
+            if "teks" in d:
+                await self.siarkan({"jenis": "terdengar", "teks": d["teks"]})
+                self.mulai_bicara(f"Dia berkata (lewat mik, bisa salah dengar): {d['teks'][:1000]}", dari_pengguna=True)
+            elif "bicara" in d:
+                self.didengar = d["bicara"]
+                await self.siarkan({"jenis": "telinga", "keadaan": "bicara" if d["bicara"] else "siap"})
+            elif "siap" in d or "unduh" in d:
+                await self.siarkan({"jenis": "telinga", "keadaan": "siap" if "siap" in d else "mengunduh"})
+            elif "galat" in d:
+                print(f"[telinga] {d['galat']}")
+                await self.siarkan({"jenis": "telinga", "keadaan": "galat"})
+        self.didengar = False
+        await self.siarkan({"jenis": "telinga", "keadaan": "mati"})
+
+    async def bisukan_telinga(self, bisu):
+        if self.telinga and self.telinga.returncode is None:
+            try:
+                self.telinga.stdin.write(json.dumps({"bisu": bisu}).encode() + b"\n")
+                await self.telinga.stdin.drain()
+            except (ConnectionError, OSError, RuntimeError):
+                pass                # baru saja dimatikan
 
     async def potong(self):
         if self.tugas and not self.tugas.done():
@@ -246,6 +290,10 @@ async def ws_masuk(req):
                 await saga.tampilkan_subtitel(" ".join(str(d.get("teks", "")).split())[:300])
             elif jenis == "potong":
                 await saga.potong()
+            elif jenis == "telinga":
+                await saga.pasang_telinga(bool(d.get("nyala")))
+            elif jenis == "bunyi":
+                await saga.bisukan_telinga(bool(d.get("nyala")))
             elif jenis == "panel":
                 buka_halaman("?panel")
             elif jenis == "tidur":
@@ -299,6 +347,7 @@ def buat_app(setelan=None, pantau_nyala=True):
                 x.cancel()
         if saga.otak.penyegar:
             saga.otak.penyegar.cancel()
+        await saga.pasang_telinga(False)
         await saga.otak.tutup()
         await saga.suara.tutup()
         if saga.badan and saga.badan.returncode is None:

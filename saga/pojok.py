@@ -235,7 +235,7 @@ def _bungkus(teks, huruf, lebar, per_huruf=False):
     return baris + [kini] if kini else baris
 
 
-def gambar_lapis(ukuran, badan, teks="", asli="", dekor=""):
+def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", mik=""):
     """Balon ucapan di atas kepala dan tanda emosi. Digambar dua kali lebih besar supaya tepinya halus."""
     L, T = ukuran[0] * 2, ukuran[1] * 2
     im = Image.new("RGBA", (L, T))
@@ -280,6 +280,12 @@ def gambar_lapis(ukuran, badan, teks="", asli="", dekor=""):
             for j, b in enumerate((34, 48, 64)):
                 d.text((kanan + (j * 30 - 30) * s, atas - j * 42 * s), "z", "#eeedf5", _huruf(int(b * s), "seguisb.ttf"), "mm",
                        stroke_width=int(4 * s), stroke_fill="#5b5488")
+    if mik:                                     # tanda mik: selalu terlihat selama dia mendengar
+        x, y, r = 175 * s, T - 95 * s, 44 * s
+        d.ellipse((x - r, y - r, x + r, y + r), fill={"siap": "#5b4a9c", "bicara": "#2f9e6e"}.get(mik, "#6b6a78"), outline="#ffffff", width=int(5 * s))
+        d.rounded_rectangle((x - 10 * s, y - 25 * s, x + 10 * s, y + 6 * s), 10 * s, fill="#ffffff")
+        d.arc((x - 18 * s, y - 16 * s, x + 18 * s, y + 15 * s), 0, 180, fill="#ffffff", width=int(5 * s))
+        d.line((x, y + 14 * s, x, y + 25 * s), fill="#ffffff", width=int(5 * s))
     return im.resize(ukuran, Image.LANCZOS)
 
 
@@ -449,6 +455,9 @@ class Pojok:
         self.balon = ("", "", "")
         self.berakhir = True
         self.memantau = True
+        self.mik = ""                   # "", menyiapkan, mengunduh, siap, bicara
+        self.mik_gagal = self.berbunyi = False
+        self.terdengar = ""
         self.kotak = self.kanvas = self.lembar = None
         self.seret = None
         self.lalu = self.cek = time.perf_counter()
@@ -528,7 +537,10 @@ class Pojok:
     def menu(self, e):
         m = tk.Menu(self.akar, tearoff=0, font=("Segoe UI", 10))
         m.add_command(label="Tulis ke Tsumii", command=self.tulis)
-        m.add_command(label="Bicara lewat mik", command=lambda: self.s.kirim(jenis="panel"))
+        m.add_command(label="Berhenti mendengarkan" if self.mik else "Dengarkan aku (mik)",
+                      command=lambda: self.s.kirim(jenis="telinga", nyala=not self.mik))
+        if self.mik_gagal:
+            m.add_command(label="Mik lewat jendela Edge", command=lambda: self.s.kirim(jenis="panel"))
         m.add_separator()
         m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
         u = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
@@ -619,6 +631,10 @@ class Pojok:
             self.akar.destroy()
         elif jenis == "layar":
             self.memantau = d.get("memantau", self.memantau)
+        elif jenis == "terdengar":
+            self.terdengar = d["teks"]
+        elif jenis == "telinga":
+            self.kabar_mik(d["keadaan"])
         elif jenis == "mikir":
             if d.get("pengguna"):
                 self.henti()
@@ -634,6 +650,18 @@ class Pojok:
             self.gerak.ekspresi("khawatir")
             self.balon, self.balon_sampai = (d.get("teks", ""), "", "khawatir"), time.perf_counter() + 6
 
+    def kabar_mik(self, keadaan):
+        pesan = {"menyiapkan": "Bentar, aku siapin telinga dulu.", "mengunduh": "Aku lagi ngunduh pendengaran, sekitar 460 MB. Sekali ini aja.",
+                 "galat": "Mik-nya nggak bisa kupakai. Coba cek izin mik di Windows."}.get(keadaan)
+        if keadaan == "siap" and self.mik in ("menyiapkan", "mengunduh"):
+            pesan = "Oke, aku dengerin. Ngomong aja."
+        if keadaan == "bicara" and not self.kini:
+            self.gerak.lakukan("miring")                # memiringkan kepala tanda menyimak
+        self.mik_gagal = keadaan == "galat" or self.mik_gagal and keadaan != "siap"
+        self.mik = "" if keadaan in ("galat", "mati") else keadaan
+        if pesan and not self.kini:
+            self.balon, self.balon_sampai = (pesan, "", self.gerak.nama), time.perf_counter() + 5
+
     def obrolan(self, t):
         if self.kini and self.pemutar.habis and t > self.bisu_sampai:
             self.kini = None
@@ -641,6 +669,8 @@ class Pojok:
         if self.kini is None and self.antre:
             d = self.kini = self.antre.popleft()
             teks = d.get("kalimat") or d.get("teks") or ""
+            if d["jenis"] == "gumam" and self.terdengar:
+                teks, d["asli"], self.terdengar = f"“{self.terdengar}”", "", ""     # tunjukkan apa yang didengarnya
             if d["jenis"] != "gumam":
                 self.gerak.ekspresi(d.get("ekspresi"), True)
             self.balon, self.balon_sampai = (teks, d.get("asli") or "", self.gerak.nama), math.inf
@@ -654,13 +684,17 @@ class Pojok:
         if self.berakhir and self.kini is None and t > self.balon_sampai and self.balon[0]:
             self.balon = ("", "", "")
             self.gerak.ekspresi("netral")
-        self.gerak.sibuk = bool(self.kini or self.antre or self.balon[0])
+        self.gerak.sibuk = bool(self.kini or self.antre or self.balon[0] or self.mik == "bicara")
+        bunyi = bool(self.kini or self.antre or not self.berakhir)
+        if bunyi != self.berbunyi:
+            self.berbunyi = bunyi
+            self.s.kirim(jenis="bunyi", nyala=bunyi)    # telinganya ditutup selagi dia sendiri bersuara
 
     def perbarui_lapis(self, paksa=False):
         dekor = EKSPRESI[self.gerak.nama].get("dekor", "")
         if self.gerak.mau_tidur:
             dekor = "ngantuk"
-        kunci = (self.balon[0], self.balon[1], dekor)
+        kunci = (self.balon[0], self.balon[1], dekor, self.mik)
         if paksa or kunci != getattr(self, "kunci_lapis", None):
             self.kunci_lapis = kunci
             self.kanvas.pasang_lapis(gambar_lapis((self.lebar, self.tinggi), self.badan, *kunci))

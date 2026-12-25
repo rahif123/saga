@@ -1,6 +1,7 @@
 {
   "nama_karakter": "Tsumii",
   "tampilan": "pojok",
+  "model_telinga": "small",
   "nama_pengguna": "",
   "model": "claude-haiku-5-5",
   "suara_elevenlabs": "",

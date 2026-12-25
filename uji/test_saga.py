@@ -8,7 +8,7 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import pojok, server
+from saga import pojok, server, telinga
 from saga.suara import Suara, kalimat_jadi
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
@@ -240,6 +240,45 @@ class Dwibahasa(unittest.TestCase):
             w = Otak(bahasa=b).watak
             self.assertNotIn("{", w)
             self.assertIn("kesal, malu", w)
+
+
+class Telinga(unittest.TestCase):
+    def dengar(self, pola, tulis=lambda ucapan: f"{len(ucapan)} potong"):
+        """pola: daftar (keras, jumlah potongan). Kembalikan kabar yang keluar."""
+        kabar = []
+        p = telinga.Pendengar(tulis, lambda **d: kabar.append(d))
+        for keras, jumlah in pola:
+            for _ in range(jumlah):
+                p.dengar(b"", keras)
+        p.kerja.shutdown()
+        return kabar
+
+    def test_ucapan_pelan_terdengar_sekali(self):
+        kabar = self.dengar([(.0003, 60), (.006, 40), (.0003, 40)])
+        self.assertEqual([list(k) for k in kabar], [["bicara"], ["teks"], ["bicara"]])
+
+    def test_ketukan_dan_ruangan_hening_diabaikan(self):
+        self.assertEqual(self.dengar([(.0003, 60), (.05, 2), (.0003, 60)]), [])
+        self.assertFalse(any("teks" in k for k in self.dengar([(.0003, 60), (.05, 5), (.0003, 60)])))
+
+    def test_jeda_pendek_tidak_memutus_kalimat(self):
+        kabar = self.dengar([(.0003, 60), (.02, 30), (.0003, 14), (.02, 30), (.0003, 40)])
+        teks = [k["teks"] for k in kabar if "teks" in k]
+        self.assertEqual(len(teks), 1)
+        self.assertGreater(int(teks[0].split()[0]), 74)         # yang dipakai terjemahan utuh, bukan yang dini
+
+    def test_derau_tetap_lama_lama_diabaikan(self):
+        kabar = self.dengar([(.01, 3000), (.01, 300)])
+        self.assertLessEqual(sum("teks" in k for k in kabar), 1)
+
+    def test_kalimat_berulang_disisakan_satu(self):
+        self.assertEqual(telinga.tanpa_ulangan(" Eh, kamu lagi ngapain? Eh, kamu lagi ngapain? Eh, kamu"), "Eh, kamu lagi ngapain? Eh, kamu")
+        self.assertEqual(telinga.tanpa_ulangan("Iya. Aku capek. Iya."), "Iya. Aku capek. Iya.")
+
+    def test_karangan_whisper_dibuang(self):
+        self.assertFalse(telinga.layak("Terima kasih telah menonton!"))
+        self.assertFalse(telinga.layak(" ."))
+        self.assertTrue(telinga.layak("Makasih ya udah nemenin."))
 
 
 class Badan(unittest.TestCase):

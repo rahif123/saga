@@ -4,3 +4,4 @@ edge-tts>=7.4,<8
 moderngl>=5.12,<6
 miniaudio>=1.61,<2
 pillow>=11
+faster-whisper>=1.2,<2
