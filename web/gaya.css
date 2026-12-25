@@ -81,3 +81,4 @@ body.mini #ucapan { font-size: .92rem; max-height: 5.8em; overflow: auto; }
   #ucapan { font-size: 1.05rem; }
 }
 @media (prefers-reduced-motion: reduce) { .dekor { transition: opacity .1s; scale: 1; } }
+#kredit { font-size: .85rem; opacity: .75; }

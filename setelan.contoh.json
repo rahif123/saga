@@ -5,6 +5,8 @@
   "suara_elevenlabs": "",
   "model_elevenlabs": "eleven_v4_turbo",
   "kestabilan_suara": 0.2,
+  "suara_aivis": "花音",
+  "aivis_exe": "",
   "bahasa_suara": "ja",
   "suara_jepang": "ja-JP-NanamiNeural",
   "suara": "id-ID-GadisNeural",

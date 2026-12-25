@@ -1,5 +1,6 @@
 import asyncio
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -180,6 +181,45 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hasil, [b"0", b"1", b"2", b"3", b"4"])
         self.assertEqual(puncak, 2)
 
+    async def test_urutan_cadangan(self):
+        s = Suara({"suara_elevenlabs": "v1"})
+        s.kunci, s.aivis.gaya = "uji", 7
+        s.siapkan_cadangan = lambda: None
+
+        async def habis(*_):
+            s.libur_sampai = time.monotonic() + 60
+            raise RuntimeError("401 quota_exceeded")
+
+        async def aivis(teks, ekspresi):
+            return b"aivis"
+
+        async def edge(_):
+            return b"edge"
+        s._elevenlabs, s.aivis.ucapkan, s._edge = habis, aivis, edge
+        self.assertEqual(s.sumber, "elevenlabs")
+        self.assertEqual(await s.ucapkan("ばか。", "kesal"), b"aivis")
+        self.assertEqual(s.sumber, "aivis")
+        self.assertEqual(await s.ucapkan("Dasar.", "kesal"), b"edge")      # Aivis hanya bisa bahasa Jepang
+        s.libur_sampai = 0
+        self.assertEqual(s.sumber, "elevenlabs")                            # jatah terisi: kembali ke suara utama
+
+    async def test_cadangan_disiapkan_saat_menipis(self):
+        s, panggil = Suara({"suara_elevenlabs": "v1"}), []
+        s.siapkan_cadangan = lambda: panggil.append(1)
+        s.kunci = "uji"
+
+        async def tiruan(req):
+            return web.Response(body=b"x", headers={"character-cost": "30"})
+        app = web.Application()
+        app.router.add_post("/v1/text-to-speech/{id}/stream", tiruan)
+        async with TestServer(app) as srv:
+            s.alamat, s.sisa = str(srv.make_url("")).rstrip("/"), 450
+            await s.ucapkan("あ", "netral")
+            self.assertEqual((s.sisa, panggil), (420, []))
+            await s.ucapkan("あ", "netral")
+            self.assertEqual((s.sisa, panggil), (390, [1]))
+        await s.tutup()
+
     async def test_gangguan_sesaat_tetap_dicoba_lagi(self):
         hasil, _, s = await self.jalankan(500, b"")
         self.assertEqual(hasil, b"edge")
@@ -199,6 +239,34 @@ class Dwibahasa(unittest.TestCase):
             w = Otak(bahasa=b).watak
             self.assertNotIn("{", w)
             self.assertIn("kesal, malu", w)
+
+
+class Penyegaran(unittest.IsolatedAsyncioTestCase):
+    async def test_sesi_bernalar_diganti_tanpa_lupa(self):
+        o, nyala, pesan = Otak(), [], []
+        lambat = [True, True, False]        # jawaban, pemanasan ke-1, pemanasan ke-2
+
+        class Proses:
+            returncode = None
+
+        async def nyalakan():
+            nyala.append(1)
+            o.proses = Proses()
+
+        async def tutup():
+            o.proses = None
+
+        async def tanya(isi, _):
+            pesan.append(isi)
+            o.berpikir = lambat.pop(0)
+            return "[netral] うん。 || Iya."
+        o._nyalakan, o.tutup, o._tanya = nyalakan, tutup, tanya
+        await o.pikir("Dia berkata: aku suka mangga")
+        await o.penyegar
+        self.assertEqual(len(nyala), 3)
+        self.assertIn("aku suka mangga", pesan[-1])
+        self.assertFalse(o.berpikir)
+        self.assertIsNotNone(o.proses)
 
 
 class Aliran(unittest.IsolatedAsyncioTestCase):

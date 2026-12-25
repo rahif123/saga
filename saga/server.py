@@ -41,7 +41,6 @@ class Tsumii:
         self.didengar = False   # pengguna sedang bicara ke mik
         self.tugas = None
         self.nomor = 0
-        self.gumam = []
         self.gumam_lalu = None
         self.subtitel = None    # proses subtitle melayang
 
@@ -72,7 +71,7 @@ class Tsumii:
 
     async def bicara(self, pesan, bergumam=False):
         await self.siarkan({"jenis": "mikir"})
-        pilihan = [g for g in self.gumam if g is not self.gumam_lalu]
+        pilihan = [g for g in self.suara.gumam.get(self.suara.sumber, ()) if g is not self.gumam_lalu]
         if bergumam and pilihan:
             self.gumam_lalu = random.choice(pilihan)
             ucapan, subtitle, mp3 = self.gumam_lalu
@@ -255,12 +254,14 @@ def buat_app(setelan=None, pantau_nyala=True):
             except OtakGagal as e:
                 print(f"[otak] {e}")
             if saga.s["bahasa_suara"] == "ja":
-                saga.gumam = await saga.suara.rekam_gumam()
+                await saga.suara.mulai()
         panas = asyncio.create_task(pemanasan()) if pantau_nyala else None
         yield
         for x in (t, panas):
             if x:
                 x.cancel()
+        if saga.otak.penyegar:
+            saga.otak.penyegar.cancel()
         await saga.otak.tutup()
         await saga.suara.tutup()
         if saga.subtitel and saga.subtitel.returncode is None:

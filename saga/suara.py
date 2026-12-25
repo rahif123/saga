@@ -1,20 +1,24 @@
-"""Mulut Tsumii: teks menjadi MP3.
+"""Mulut Tsumii: teks menjadi audio.
 
-Suara utama ElevenLabs (lebih ekspresif), bila kunci dan id suaranya ada.
-Bila tidak ada, gagal, atau jatahnya habis: suara stok Microsoft Edge.
+Urutannya: ElevenLabs selama jatahnya ada, lalu AivisSpeech di laptop sendiri (tanpa jatah),
+lalu suara stok Microsoft Edge bila keduanya tidak bisa.
 """
 import asyncio
 import hashlib
 import os
 import re
+import time
 from pathlib import Path
 
 import aiohttp
 import edge_tts
 
+from .mesin import Aivis
 from .otak import AKAR, JEPANG
 
 ALAMAT = "https://api.elevenlabs.io"
+MENIPIS = 400           # sisa kredit saat mesin cadangan mulai disiapkan
+LIBUR = 3600            # jatah habis: coba ElevenLabs lagi tiap sekian detik
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
 ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "tertawa": "[laughs]", "kaget": "[surprised]",
           "khawatir": "[gently]", "ngantuk": "[sleepily]"}
@@ -62,11 +66,48 @@ class Suara:
         self.sesi = None
         self.pemanas = None
         self.jatah = asyncio.Semaphore(2)   # paket gratis: paling banyak 2 suara sekaligus
-        self.libur = False      # jatah habis atau kunci ditolak: berhenti mencoba
+        self.libur_sampai = 0   # jatah habis atau kunci ditolak: jangan mencoba dulu
+        self.sisa = None        # kredit ElevenLabs, None bila tidak diketahui
+        self.aivis = Aivis(setelan.get("suara_aivis", ""), setelan.get("aivis_exe", ""))
+        self.cadangan = None    # tugas penyalaan mesin cadangan
+        self.gumam = {}         # sumber suara: [(ucapan, subtitle, audio)]
 
     @property
     def utama(self):
-        return bool(self.kunci and self.id and not self.libur)
+        return bool(self.kunci and self.id and time.monotonic() >= self.libur_sampai)
+
+    @property
+    def sumber(self):
+        return "elevenlabs" if self.utama else "aivis" if self.aivis.siap else "edge"
+
+    async def mulai(self):
+        """Saat server menyala: periksa jatah, lalu siapkan gumaman dan (bila perlu) mesin cadangan."""
+        if self.utama:
+            try:
+                async with self._sesi().get(f"{self.alamat}/v1/user/subscription", headers={"xi-api-key": self.kunci},
+                                            timeout=aiohttp.ClientTimeout(total=8)) as r:
+                    r.raise_for_status()
+                    d = await r.json()
+                    self.sisa = d["character_limit"] - d["character_count"]
+                    print(f"[suara] sisa jatah ElevenLabs: {self.sisa} kredit")
+            except (aiohttp.ClientError, asyncio.TimeoutError, KeyError) as e:
+                print(f"[suara] sisa jatah tidak terbaca ({type(e).__name__}), mesin cadangan disiapkan")
+        if self.sisa is None or self.sisa < MENIPIS:
+            self.siapkan_cadangan()
+        if self.utama:
+            self.gumam["elevenlabs"] = await self.rekam_gumam()
+
+    def siapkan_cadangan(self):
+        if not self.aivis.siap and (self.cadangan is None or self.cadangan.done()):
+            self.cadangan = asyncio.create_task(self._nyalakan_cadangan())
+
+    async def _nyalakan_cadangan(self):
+        try:
+            if await self.aivis.nyalakan():
+                print(f"[suara] mesin cadangan siap: AivisSpeech {self.aivis.nama}")
+                self.gumam["aivis"] = await self.rekam_gumam(sumber="aivis")
+        except Exception as e:
+            print(f"[suara] mesin cadangan gagal: {type(e).__name__}: {e}")
 
     def _sesi(self):
         if self.sesi is None:
@@ -88,19 +129,25 @@ class Suara:
     async def tutup(self):
         if self.pemanas:
             self.pemanas.cancel()
+        if self.cadangan:
+            self.cadangan.cancel()
+        await self.aivis.tutup()
         if self.sesi:
             await self.sesi.close()
 
-    async def rekam_gumam(self, folder=AKAR / ".cache-suara"):
-        """[(ucapan, subtitle, mp3)] dari cache; yang belum ada dibuat sekali saja."""
+    async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs"):
+        """[(ucapan, subtitle, audio)] dari cache; yang belum ada dibuat sekali saja."""
         hasil = []
-        for ucapan, subtitle in GUMAM if self.utama else ():
-            sidik = f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
+        for ucapan, subtitle in GUMAM:
+            sidik = f"aivis|{self.aivis.nama}|{ucapan}" if sumber == "aivis" else f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
             berkas = folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
             try:
                 if not berkas.exists():
-                    async with self.jatah:
-                        mp3 = await asyncio.wait_for(self._elevenlabs(ucapan, "netral"), 10)
+                    if sumber == "aivis":
+                        mp3 = await self.aivis.ucapkan(ucapan, "netral")
+                    else:
+                        async with self.jatah:
+                            mp3 = await asyncio.wait_for(self._elevenlabs(ucapan, "netral"), 10)
                     folder.mkdir(exist_ok=True)
                     berkas.write_bytes(mp3)
                 hasil.append((ucapan, subtitle, berkas.read_bytes()))
@@ -110,13 +157,23 @@ class Suara:
         return hasil
 
     async def ucapkan(self, teks, ekspresi="netral"):
-        """MP3 (bytes), atau None bila semua gagal; halaman lalu memakai suara browser."""
+        """Audio (bytes), atau None bila semua gagal; halaman lalu memakai suara browser."""
         if self.utama:
             try:
                 async with self.jatah:      # antre di luar batas waktu; urutannya sesuai kalimat
+                    if not self.utama:
+                        raise RuntimeError("jatah baru saja habis")
                     return await asyncio.wait_for(self._elevenlabs(teks, ekspresi), 10)
             except Exception as e:
-                print(f"[suara] ElevenLabs gagal, pakai suara Edge: {type(e).__name__}: {e}")
+                print(f"[suara] ElevenLabs gagal, pindah ke cadangan: {type(e).__name__}: {e}")
+                self.siapkan_cadangan()
+        else:
+            self.siapkan_cadangan()
+        if self.aivis.siap and JEPANG.search(teks):
+            try:
+                return await self.aivis.ucapkan(teks, ekspresi)
+            except Exception as e:
+                print(f"[suara] AivisSpeech gagal, pakai suara Edge: {type(e).__name__}: {e}")
         try:
             return await asyncio.wait_for(self._edge(teks), 12) or None
         except Exception as e:
@@ -133,8 +190,12 @@ class Suara:
             if r.status != 200:
                 pesan = (await r.text())[:200]
                 if r.status in (401, 402, 403) or "quota" in pesan:
-                    self.libur = True
+                    self.libur_sampai, self.sisa = time.monotonic() + LIBUR, 0
                 raise RuntimeError(f"{r.status} {pesan}")
+            if self.sisa is not None:
+                self.sisa -= int(r.headers.get("character-cost", 0))
+                if self.sisa < MENIPIS:
+                    self.siapkan_cadangan()
             return await r.read() or None
 
     async def _edge(self, teks):

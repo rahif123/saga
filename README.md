@@ -39,16 +39,24 @@ Tsumii menyambung obrolan yang berhenti dan membuka topik baru sendiri, sekitar 
 
 Saat jendela Tsumii tertutup aplikasi lain, terjemahannya melayang di bagian bawah layar. Kliknya tembus dan tidak merebut fokus. Kamu tetap bicara atau menulis dalam bahasa Indonesia. Kalau ingin Tsumii berbicara bahasa Indonesia, ubah `bahasa_suara` menjadi `"id"`.
 
-### Suara ElevenLabs (opsional)
+### Suara
 
-Lebih ekspresif dan cepat. Isi `ELEVENLABS_API_KEY` di `.env` dan id suaranya di `suara_elevenlabs` pada `setelan.json`. Kalau kosong atau jatahnya habis, Tsumii memakai suara Edge. Untuk jawaban lebih cepat dengan akting lebih datar, ganti `model_elevenlabs` menjadi `eleven_v4_turbo`.
+Dipakai berurutan; yang tidak tersedia dilewati.
+
+1. **ElevenLabs**: isi `ELEVENLABS_API_KEY` di `.env` dan `suara_elevenlabs` di `setelan.json`.
+2. **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech-Engine)**, berjalan di laptop tanpa jatah. Pasang mesinnya beserta suara [花音](https://hub.aivis-project.com/aivm-models/a670e6b8-0852-45b2-8704-1bc9862f2fe6). Tsumii menyalakannya saat jatah ElevenLabs menipis dan mematikannya saat ditutup. Suara dan letaknya diatur lewat `suara_aivis` dan `aivis_exe`.
+3. **Microsoft Edge**, tanpa pemasangan.
+
+Kalau AivisSpeech butuh lebih dari 5 detik per kalimat, ia mungkin memakai grafis bawaan. Pilih kinerja tinggi untuk `run.exe` di Setelan Windows > Tampilan > Grafis.
+
+Kredit suara: AivisSpeech: 花音.
 
 ## Privasi
 
 | Data | Ke mana |
 |---|---|
 | Nama program, judul jendela, lama kegiatan | Claude, hanya saat Tsumii bicara |
-| Teks jawaban Tsumii | ElevenLabs atau layanan suara Microsoft Edge |
+| Teks jawaban Tsumii | ElevenLabs atau layanan suara Microsoft Edge; tidak ke mana-mana saat memakai AivisSpeech |
 | Suaramu, kalau mik dipakai | Layanan pengenal suara milik browser |
 
 Isi layar dan ketikan tidak pernah dibaca, dan Tsumii tidak menyimpan catatan aktivitas. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
