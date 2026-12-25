@@ -4,9 +4,11 @@
 
 Tsumii adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sedang kamu buka, berbicara bahasa Jepang dengan subtitle Indonesia seperti di anime, dan sesekali menyeletuk sendiri: saat kamu kabur dari kodingan ke YouTube, kelamaan main game, atau masih kerja jam satu pagi.
 
-![Tsumii menegur karena pindah ke YouTube](media/kesal.png)
+[![Tsumii menegur karena menonton video saat seharusnya ngoding](media/tsumii-sampul.jpg)](media/tsumii.mp4)
 
-Tsumii karakter orisinal. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat satu shader, tanpa Live2D. Shader yang sama dipakai badannya di pojok layar (OpenGL) dan halaman demonya (WebGL).
+**[Tonton videonya (35 detik, bersuara)](media/tsumii.mp4).** Layar dan dialog di video ditulis untuk demo; badan, gerak, balon, dan mulutnya digambar kode yang sama dengan aplikasinya.
+
+Tsumii karakter orisinal; ilustrasinya dibuat dengan ChatGPT. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat satu shader, tanpa Live2D. Shader yang sama dipakai badannya di pojok layar (OpenGL) dan halaman demonya (WebGL).
 
 ## Cara kerja
 
