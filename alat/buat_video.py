@@ -23,7 +23,9 @@ KL, KT = int(BADAN * BIDANG[2] / BIDANG[3]), int(BADAN * 1.3)
 X = L - KL + 26
 
 LANTAI, KECIL = T - 46, 235                 # tepi atas taskbar; tinggi badan chibi
-CL, CT = 440, KECIL + 170
+PIJAK = 40                                  # ruang di bawah lantai untuk kaki yang menjuntai
+CL, CT = 440, KECIL + 170 + PIJAK
+CATATAN = (400, 270)                        # ukuran jendela yang dinaiki chibi
 
 # Bagian pertama, badan ukuran penuh. (adegan, "kamu", ucapan) | (adegan, ekspresi, Jepang, subtitle) | (adegan, "jeda", detik)
 NASKAH = [
@@ -39,20 +41,26 @@ NASKAH = [
 ]
 # Bagian kedua, chibi. (adegan, tingkah, detik paling sedikit, ekspresi, Jepang, subtitle)
 NASKAH_CHIBI = [
-    ("beres", "jatuh", 1.1, "netral", "", ""),
-    ("beres", "diam", 0, "kaget", "えっ、ちっちゃくなってる！？", "Eh, kok aku jadi kecil!?"),
-    ("beres", "jalan", 1.7, "netral", "", ""),
-    ("beres", "lari", 1.7, "netral", "", ""),
-    ("beres", "didekati", .8, "netral", "", ""),
-    ("beres", "diangkat", 2.6, "kaget", "ちょ、ちょっと！下ろしてよ！", "T-tunggu! Turunin aku!"),
-    ("beres", "dilepas", 1.0, "kesal", "", ""),
-    ("beres", "menghentak", 0, "kesal", "もう、ばか！", "Dasar, bodoh!"),
-    ("malam", "duduk", 1.6, "senyum", "", ""),
-    ("malam", "tidur", 2.4, "netral", "", ""),
+    ("jendela", "jatuh", 1.0, "netral", "", ""),
+    ("jendela", "diam", 0, "kaget", "えっ、ちっちゃくなってる！？", "Eh, kok aku jadi kecil!?"),
+    ("jendela", "naik", 2.0, "netral", "", ""),
+    ("jendela", "tepi", 0, "senyum", "ふふん、いい眺めね。", "Hmph, pemandangannya lumayan."),
+    ("jendela", "tarik", 1.1, "netral", "", ""),
+    ("jendela", "sentak", 1.3, "kaget", "きゃっ！", "Kyaa!"),
+    ("jendela", "menghentak", 0, "kesal", "ちょっと、動かさないで！", "Hei, jendelanya jangan digeser!"),
+    ("jendela", "elus", 0, "malu", "な、なに撫でてるのよ。", "N-ngapain ngelus-ngelus!"),
+    ("jendela", "elus", .9, "malu", "", ""),
+    ("jendela", "diangkat", 2.3, "kaget", "ちょ、ちょっと！下ろしてよ！", "T-tunggu! Turunin aku!"),
+    ("jendela", "dilempar", 1.0, "kaget", "", ""),
+    ("jendela", "pusing", 2.0, "khawatir", "目が、回る……。", "Kepalaku... muter-muter..."),
+    ("malam", "duduk", .8, "netral", "", ""),
+    ("malam", "duduk", 0, "senyum", "今日はプログラミング三時間十分ね。", "Hari ini kamu ngoding tiga jam sepuluh menit."),
+    ("malam", "duduk", 0, "malu", "ま、まあ、えらいんじゃない？", "Y-yah, lumayan hebat, sih."),
+    ("malam", "tidur", 2.2, "netral", "", ""),
     ("tutup", "pamit", 0, "malu", "ま、また明日ね。", "S-sampai besok, ya."),
     ("tutup", "pamit", 1.6, "senyum", "", ""),
 ]
-JAM = {"kode": "16.02", "video": "16.10", "galat": "16.31", "beres": "16.33", "malam": "19.00", "tutup": "19.00"}
+JAM = {"kode": "16.02", "video": "16.10", "galat": "16.31", "beres": "16.33", "jendela": "16.35", "malam": "21.00", "tutup": "21.00"}
 KODE = ["def rata_rata(nilai):", "    return sum(nilai) / len(nilai)", "", "data = []", "print(rata_rata(data))"]
 BERES = ["def rata_rata(nilai):", "    if not nilai:", "        return 0", "    return sum(nilai) / len(nilai)", "", "data = []", "print(rata_rata(data))"]
 
@@ -67,6 +75,16 @@ def layar(adegan):
         d.text((94, 330), "Teman virtual yang tinggal di pojok layar.", "#c3b6ee", _huruf(28, "segoeui.ttf"))
         for i, k in enumerate(("Python, OpenGL, Whisper lokal, Claude", "Suara: AivisSpeech 花音", "Chibi digambar lewat kode, ilustrasi besarnya dibuat dengan ChatGPT", "Layar dan dialog di video ini ditulis untuk demo")):
             d.text((94, 420 + i * 32), k, "#a9a6bd", _huruf(19, "YuGothM.ttc", "meiryo.ttc"))
+        return im
+    if adegan in ("jendela", "malam"):
+        d.rounded_rectangle((50, 150, 590, 640), 10, fill="#1f2130")
+        d.rounded_rectangle((50, 150, 590, 190), 10, fill="#2b2e42")
+        d.text((70, 157), "nilai.py", "#c9cce0", biasa)
+        for i, k in enumerate(BERES):
+            d.text((74, 212 + i * 32), f"{i + 1:>2}", "#666b88", mono)
+            d.text((120, 212 + i * 32), k, "#e5e7f2", mono)
+        d.rectangle((0, T - 46, L, T), fill="#1d2733")
+        d.text((L - 20, T - 36), JAM[adegan], "#ffffff", biasa, "ra")
         return im
     d.rounded_rectangle((50, 40, 1010, 640), 10, fill="#ffffff" if adegan == "video" else "#1f2130")
     d.rounded_rectangle((50, 40, 1010, 80), 10, fill="#d9dee3" if adegan == "video" else "#2b2e42")
@@ -83,7 +101,7 @@ def layar(adegan):
             d.rectangle((880, 112 + i * 112, 985, 122 + i * 112), fill="#c4c9cf")
             d.rectangle((880, 134 + i * 112, 950, 144 + i * 112), fill="#dde1e5")
     else:
-        for i, k in enumerate(BERES if adegan in ("beres", "malam") else KODE):
+        for i, k in enumerate(BERES if adegan == "beres" else KODE):
             d.text((80, 108 + i * 32), f"{i + 1:>2}", "#666b88", mono)
             d.text((128, 108 + i * 32), k, "#e5e7f2", mono)
         d.line((50, 400, 1010, 400), fill="#3b3f58", width=2)
@@ -91,10 +109,24 @@ def layar(adegan):
         if adegan == "galat":
             for i, k in enumerate(("Traceback (most recent call last):", '  File "nilai.py", line 5, in <module>', '  File "nilai.py", line 2, in rata_rata', "ZeroDivisionError: division by zero")):
                 d.text((74, 448 + i * 30), k, "#ff8d8d" if i == 3 else "#c9cce0", mono)
-        elif adegan in ("beres", "malam"):
+        elif adegan == "beres":
             d.text((74, 448), "0", "#b7e3a1", mono)
     d.rectangle((0, T - 46, L, T), fill="#1d2733")
     d.text((L - 20, T - 36), JAM[adegan], "#ffffff", biasa, "ra")
+    return im
+
+
+def catatan(im, x, y):
+    """Jendela kecil yang bisa digeser."""
+    d, (l, t), biasa = ImageDraw.Draw(im), CATATAN, _huruf(18, "segoeui.ttf")
+    d.rounded_rectangle((x, y, x + l, y + t), 10, fill="#fffdf6")
+    d.rounded_rectangle((x, y, x + l, y + 40), 10, fill="#ead9a8")
+    d.rectangle((x, y + 28, x + l, y + 40), fill="#ead9a8")
+    d.text((x + 18, y + 7), "Catatan", "#4a3f22", biasa)
+    d.text((x + l - 26, y + 7), "×", "#4a3f22", biasa, "ma")
+    for i, k in enumerate(("Bab 2: perbaiki tabel", "Balas pesan dosen", "Beli kertas A4")):
+        d.rectangle((x + 22, y + 66 + i * 42, x + 38, y + 82 + i * 42), outline="#8d8468", width=2)
+        d.text((x + 52, y + 61 + i * 42), k, "#3d3a30", _huruf(19, "segoeui.ttf"))
     return im
 
 
@@ -225,50 +257,77 @@ def bagian_besar(r, rekaman):
 def bagian_chibi(r, rekaman):
     ukuran, kanvas, isi, lantai, badan = (CL, CT), None, bytearray(CL * CT * 4), LANTAI, KECIL
     g = chibi.GerakChibi((130, L - 130), KECIL / chibi.TINGGI, 880, random.Random(7))
-    g.tetap = True
+    g.tetap, pijak, letak = True, PIJAK, [650., 345.]
+    atap = lambda: [(1, letak[0] + 8, letak[0] + CATATAN[0] - 8, LANTAI - letak[1])]
     for adegan, tingkah, sedikit, raut, jepang, teks in NASKAH_CHIBI:
         if kanvas is None or adegan == "tutup" and badan == KECIL:
             if adegan == "tutup":               # kartu penutup: lebih besar, berdiri di tepi bawah
                 kanvas.tutup()
-                ukuran, badan, lantai = (640, 640), 400, T - 60
+                ukuran, badan, lantai, pijak = (640, 640), 400, T - 60, 4
+                g.alas, g.z, g.atap = None, 0., ()
                 isi, g.skala, g.x = bytearray(640 * 640 * 4), 400 / chibi.TINGGI, 960
                 g.lantai = (0, L)
             kanvas = chibi.KanvasChibi(*ukuran, badan)
         audio = rekaman[jepang] if jepang else np.zeros(0, "f4")
-        bagian, latar = r.suara(audio, max(sedikit, len(audio) / LAJU + .45 if jepang else 0)), np.asarray(layar(adegan), "f4")
-        g.sampai, g.sibuk, g.mau_tidur = g.t + 99, bool(jepang), tingkah == "tidur"
+        bagian, dasar = r.suara(audio, max(sedikit, len(audio) / LAJU + .45 if jepang else 0)), layar(adegan)
+        if adegan != "tutup":
+            g.perbarui_atap(atap())
+        g.sampai, g.sibuk, g.mau_tidur, g.dielus = g.t + 99, bool(jepang), tingkah == "tidur", tingkah == "elus"
         if tingkah == "jatuh":
             g.jatuhkan(520)
-        elif tingkah in ("jalan", "lari"):
+            g.abaikan = 1
+        elif tingkah == "naik":
             g.tetap = False
-            g.pergi_ke(560 if tingkah == "jalan" else 1010, tingkah == "lari")
-        elif tingkah in ("duduk", "didekati", "pamit"):
-            g.ganti("duduk" if tingkah == "duduk" else "diam")
+            g.naik(g.atap[0])
+        elif tingkah in ("tepi", "duduk", "pamit"):
+            if g.keadaan != (mau := "diam" if tingkah == "pamit" else tingkah):
+                g.ganti(mau)
             g.sampai = g.t + 99
-        elif tingkah == "dilepas":
-            g.jatuhkan(g.z, -260)
+        elif tingkah == "dilempar":
+            g.jatuhkan(g.z, 1500)
+            g.abaikan = 1
         g.ekspresi(raut, tingkah in ("diam", "menghentak") or tingkah == "pamit" and bool(jepang))
+        mulai = list(letak)
         for i, jendela in enumerate(bagian):
-            maju = i / len(bagian)
+            maju, detik = i / len(bagian), i / FPS
             mx, my = r.tetikus
-            if tingkah == "didekati":
-                r.gerakkan(g.x + 8, lantai - KECIL * .62, .2)
-            elif tingkah == "diangkat":
-                r.gerakkan(860 + 130 * math.sin(maju * 9), lantai - KECIL * .62 - 230 * min(1, maju * 3), .3)
-                g.seret(r.tetikus[0] - 8, lantai - KECIL * .62 - r.tetikus[1])
-                g.tarik = jepit(g.tarik * .8 + (r.tetikus[0] - mx) * .16, -8, 8)
+            if tingkah == "diangkat":
+                if maju < .25:
+                    r.gerakkan(g.x + 8, lantai - KECIL * .62, .3)
+                else:
+                    r.gerakkan(560 + 150 * math.sin(maju * 9), 210, .2)
+                    g.seret(r.tetikus[0] - 8, lantai - KECIL * .62 - r.tetikus[1])
+                    g.tarik = jepit(g.tarik * .8 + (r.tetikus[0] - mx) * .16, -8, 8)
+            elif tingkah == "elus":
+                r.tetikus[0] += (g.x + 34 * math.sin(r.n * .32) - mx) * .45
+                r.tetikus[1] += (lantai - KECIL * .8 - my) * .3
+            elif tingkah in ("tarik", "sentak"):
+                lama = list(letak)
+                if tingkah == "tarik":              # memegang judul jendelanya, lalu menggesernya pelan
+                    letak[0] = mulai[0] + 50 * jepit((detik - .5) / .6, 0, 1)
+                    r.gerakkan(letak[0] + 330, letak[1] + 20, .25 if detik < .5 else 1)
+                else:                               # lalu disentak
+                    u = jepit(detik / .22, 0, 1)
+                    letak[:] = mulai[0] + 170 * u, mulai[1] + 20 * u
+                    r.tetikus[:] = letak[0] + 330, letak[1] + 20
+                if letak != lama:
+                    g.ikut(letak[0] - lama[0], lama[1] - letak[1], 1 / FPS)
+                    g.perbarui_atap(atap())
+                    g.abaikan = 1                   # jangan mendarat lagi di jendela yang masih bergerak
             else:
-                r.gerakkan(*((620, 250) if tingkah != "dilepas" else (860, 330)))
+                r.gerakkan(*((620, 250) if tingkah not in ("dilempar", "pusing") else (700, 330)))
                 g.tarik *= .85
-            if tingkah in ("jalan", "lari") and g.keadaan == "diam":
-                g.sampai = g.t + 99
+            if tingkah == "naik" and g.keadaan == "diam":
+                g.sampai, g.tetap = g.t + 99, True
+            latar = np.asarray(dasar if adegan == "tutup" else catatan(dasar.copy(), *map(round, letak)), "f4")
             g.kursor, g.pandang = (r.tetikus[0], (0, jepit((r.tetikus[1] - lantai + KECIL * .5) / (T * .4), -1, 1))) if adegan != "tutup" else (620, (0, 0))
             buka_mulut(g, jendela)
             d = g.langkah(1 / FPS)
             dekor = "ngantuk" if g.mau_tidur else EKSPRESI[g.nama].get("dekor", "")
-            kanvas.pasang_lapis(gambar_lapis(ukuran, badan, teks, jepang, dekor, None, (chibi.letak_kepala(g, badan), None)))
+            kanvas.pasang_lapis(gambar_lapis(ukuran, badan, teks, jepang, dekor, None, (chibi.letak_kepala(g, badan) + pijak - 4, None)))
+            d["pijak"] = pijak
             kanvas.gambar(d, isi)
-            im = r.simpan(latar, isi, *ukuran, int(g.x - ukuran[0] / 2), int(lantai - ukuran[1] - g.z), adegan != "tutup")
+            im = r.simpan(latar, isi, *ukuran, int(g.x - ukuran[0] / 2), int(lantai - ukuran[1] - g.z + pijak - 4), adegan != "tutup")
             if i == int(len(bagian) * .6):
                 contoh.append(im)
     kanvas.tutup()
@@ -282,7 +341,7 @@ if __name__ == "__main__":
     bagian_chibi(r, ucapan)
     r.tutup()
     print(f"{tujuan.name}: {r.n / FPS:.1f} detik, {tujuan.stat().st_size / 1e6:.1f} MB")
-    papan = Image.new("RGB", (480 * 4, 270 * 5))
-    for i, im in enumerate(contoh[:20]):
+    papan = Image.new("RGB", (480 * 4, 270 * 7))
+    for i, im in enumerate(contoh[:28]):
         papan.paste(im.resize((480, 270)), (i % 4 * 480, i // 4 * 270))
     papan.save(Path(AKAR) / ".cache-suara/papan.png")
