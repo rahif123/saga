@@ -1,0 +1,10 @@
+{
+  "netral": {"kelopak": 0.0, "bawah": 0.0, "alis": -8.0, "tekuk": 12.0, "senyum": 3.0, "buka": 0.1, "rona": -0.35, "miring": -4.0, "lirik": 0.0},
+  "kesal": {"kelopak": 0.06, "bawah": 0.06, "alis": 9.0, "tekuk": -5.0, "senyum": -9.0, "buka": 0.1, "rona": 0.1, "miring": 0.0, "lirik": 0.0, "dekor": "kesal"},
+  "malu": {"kelopak": 0.16, "bawah": 0.1, "alis": -4.0, "tekuk": 20.0, "senyum": -4.0, "buka": 0.16, "rona": 1.0, "miring": 3.0, "lirik": 1.0, "dekor": "malu"},
+  "senyum": {"kelopak": 0.08, "bawah": 0.26, "alis": -14.0, "tekuk": 14.0, "senyum": 14.0, "buka": 0.1, "rona": 0.35, "miring": -2.0, "lirik": 0.0},
+  "tertawa": {"kelopak": 1.0, "bawah": 0.66, "alis": -18.0, "tekuk": 14.0, "senyum": 15.0, "buka": 0.3, "rona": 0.45, "miring": -3.0, "lirik": 0.0},
+  "kaget": {"kelopak": -0.1, "bawah": 0.0, "alis": -24.0, "tekuk": 12.0, "senyum": 0.0, "buka": 0.95, "rona": 0.0, "miring": -5.0, "lirik": 0.0, "dekor": "kaget"},
+  "khawatir": {"kelopak": 0.08, "bawah": 0.04, "alis": -8.0, "tekuk": 26.0, "senyum": -10.0, "buka": 0.12, "rona": -0.1, "miring": 2.0, "lirik": 0.0},
+  "ngantuk": {"kelopak": 0.5, "bawah": 0.08, "alis": -6.0, "tekuk": 14.0, "senyum": -2.0, "buka": 0.1, "rona": -0.2, "miring": 4.0, "lirik": 0.0, "dekor": "ngantuk"}
+}

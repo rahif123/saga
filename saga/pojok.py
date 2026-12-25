@@ -1,0 +1,728 @@
+"""Badan Tsumii di pojok layar, seperti VTuber: tanpa jendela, tanpa bingkai.
+
+Shader dan ekspresinya sama dengan halaman web. Hasil gambarnya ditempel ke layar sebagai
+jendela berlapis Windows, jadi bagian kosongnya tembus klik dengan sendirinya.
+"""
+import array
+import asyncio
+import base64
+import collections
+import ctypes
+import json
+import math
+import os
+import queue
+import random
+import threading
+import time
+import tkinter as tk
+from ctypes import wintypes
+from pathlib import Path
+
+import aiohttp
+import miniaudio
+import moderngl
+from PIL import Image, ImageDraw, ImageFont
+
+from .pantau import lama_diam
+
+AKAR = Path(__file__).resolve().parent.parent
+PORT = int(os.environ.get("SAGA_PORT", 8765))
+INGAT = AKAR / ".pojok.json"
+BIDANG = (230., -70., 1040., 770.)      # bagian ilustrasi yang tampak; tepi bawahnya sengaja disisakan
+UKURAN = {"Kecil": .32, "Sedang": .42, "Besar": .56}    # tinggi badan dibanding tinggi layar
+LAJU = 44100
+EKSPRESI = json.loads((AKAR / "web/ekspresi.json").read_text("utf-8"))
+ANGKA = [k for k in EKSPRESI["netral"] if k != "dekor"]
+
+
+def jepit(v, a, b):
+    return min(b, max(a, v))
+
+
+def halus(x):
+    x = jepit(x, 0, 1)
+    return x * x * (3 - 2 * x)
+
+
+# --- gerak -------------------------------------------------------------------
+def _bukit(p):
+    return math.sin(math.pi * p)
+
+
+# Tiap tingkah: (lama detik, fungsi(kemajuan 0..1) -> tambahan pada pose).
+# x, y, condong: seluruh badan | kx, ky, kr: kepala | pejam: mata | px: arah pandang
+TINGKAH = {
+    "condong_kiri": (2.6, lambda p: {"x": -26 * _bukit(p), "condong": -2.6 * _bukit(p), "kr": 4 * _bukit(p)}),
+    "condong_kanan": (2.6, lambda p: {"x": 26 * _bukit(p), "condong": 2.6 * _bukit(p), "kr": -4 * _bukit(p)}),
+    "lompat": (.9, lambda p: {"y": -26 * abs(math.sin(2 * math.pi * p)) * (1 - p * .5), "ky": 5 * math.sin(4 * math.pi * p)}),
+    "angguk": (.9, lambda p: {"ky": 9 * math.sin(4 * math.pi * p) * (1 - p), "y": 3 * _bukit(p)}),
+    "geleng": (1.1, lambda p: {"kx": 13 * math.sin(6 * math.pi * p) * (1 - p), "px": math.sin(6 * math.pi * p) * (1 - p)}),
+    "tengok": (3.2, lambda p: {"px": math.sin(2 * math.pi * p), "kx": 9 * math.sin(2 * math.pi * p), "condong": 1.2 * math.sin(2 * math.pi * p)}),
+    "miring": (2.4, lambda p: {"kr": 8 * halus(min(p, 1 - p) * 4), "x": 8 * _bukit(p)}),
+    "regang": (3.0, lambda p: {"y": -24 * halus(min(p, 1 - p) * 3), "ky": -8 * _bukit(p), "pejam": halus(min(p, 1 - p) * 5),
+                               "condong": 1.5 * math.sin(3 * math.pi * p)}),
+    "buang_muka": (2.2, lambda p: {"kx": -12 * halus(min(p, 1 - p) * 4), "px": -.9 * halus(min(p, 1 - p) * 5), "condong": -2 * _bukit(p)}),
+    "sembunyi": (5.0, lambda p: {"y": 640 * halus(p / .12) * (1 - halus((p - .9) / .08)) - 330 * halus((p - .4) / .1) * (1 - halus((p - .9) / .08)),
+                                 "px": 1.2 * math.sin(4 * math.pi * jepit((p - .5) / .35, 0, 1))}),
+}
+SANTAI = ["condong_kiri", "condong_kanan", "tengok", "miring", "angguk", "tengok", "regang", "sembunyi", "lompat"]
+SAAT_BICARA = {"netral": "angguk", "kesal": "geleng", "malu": "buang_muka", "senyum": "lompat", "tertawa": "lompat",
+               "kaget": "lompat", "khawatir": "miring", "ngantuk": "condong_kiri"}
+
+
+class Gerak:
+    """Pose dari waktu ke waktu; tidak tahu apa-apa soal jendela, jadi bisa diuji sendiri."""
+
+    def __init__(self, acak=random):
+        self.acak = acak
+        self.kini = {k: EKSPRESI["netral"][k] for k in ANGKA}
+        self.nama = "netral"
+        self.t = 0.0
+        self.mulut = 0.0
+        self.pandang = (0.0, 0.0)
+        self.kepala = [0.0, 0.0]
+        self.rambut = [0.0, 0.0]
+        self.rot_lama = None
+        self.kedip = (-9.0, 1.5, 1.0)           # mulai, berikutnya, lama
+        self.lirikan = (0.0, 0.0, 2.0)
+        self.tingkah = None                     # (nama, mulai)
+        self.berikut = 5.0
+        self.sibuk = False                      # sedang bicara atau berpikir
+        self.tidur = 0.0
+        self.mau_tidur = False
+        self.naik = [780.0, 0.0]                # muncul dari bawah: posisi, laju
+        self.pergi = False
+        self.tarik = 0.0                        # condong karena diseret
+
+    def ekspresi(self, nama, lakukan=False):
+        nama = nama if nama in EKSPRESI else "netral"
+        if nama != self.nama:
+            self.kedip = (self.kedip[0], self.t, 1.0)       # orang berkedip saat raut mukanya berganti
+        self.nama = nama
+        if lakukan:
+            self.lakukan(SAAT_BICARA[nama])
+
+    def lakukan(self, nama):
+        self.tingkah = (nama, self.t)
+
+    def langkah(self, dt):
+        """Majukan waktu dan kembalikan nilai uniform untuk shader."""
+        dt = jepit(dt, 0, .05)
+        self.t = t = self.t + dt
+        k, tuju = self.kini, EKSPRESI[self.nama]
+        for n in ANGKA:
+            k[n] += (tuju[n] - k[n]) * (1 - math.exp(-dt * 10))
+
+        if self.tingkah and t - self.tingkah[1] >= TINGKAH[self.tingkah[0]][0]:
+            self.tingkah = None
+            self.berikut = t + self.acak.uniform(4, 11)
+        if not self.tingkah and not self.sibuk and not self.mau_tidur and t > self.berikut:
+            self.lakukan(self.acak.choice(SANTAI))
+        g = collections.defaultdict(float)
+        if self.tingkah:
+            lama, f = TINGKAH[self.tingkah[0]]
+            g.update(f((t - self.tingkah[1]) / lama))
+        self.tidur += ((1.0 if self.mau_tidur else 0.0) - self.tidur) * (1 - math.exp(-dt * (.8 if self.mau_tidur else 7)))
+
+        # Mata bergerak lebih dulu, kepala menyusul, rambut paling akhir.
+        if t > self.lirikan[2]:
+            self.lirikan = (self.acak.uniform(-.25, .25), self.acak.uniform(-.15, .15), t + self.acak.uniform(1, 4))
+        ax, ay = (0, 0) if self.mau_tidur else self.pandang
+        px = jepit(ax + self.lirikan[0] + k["lirik"] + g["px"], -1, 1)
+        py = jepit(ay + self.lirikan[1] + k["lirik"] * .4, -1, 1)
+        h, lama_x, susul = self.kepala, self.kepala[0], 1 - math.exp(-dt * 5)
+        h[0] += (ax * 11 - k["lirik"] * 6 + g["kx"] - h[0]) * susul
+        h[1] += (ay * 7 + g["ky"] + self.tidur * 13 - h[1]) * susul
+        rot = (k["miring"] + math.sin(t * .8) * .9 + ax * 1.8 + g["kr"]
+               + self.tidur * (6 + 1.5 * math.sin(t * .9)) + self.mulut * 1.2)
+        condong = math.sin(t * .55 + .4) * .9 + ax * .9 + g["condong"] + self.tarik
+        r = self.rambut
+        putaran = rot + condong
+        r[1] += (-r[0] * 60 - r[1] * 6 - (h[0] - lama_x) * 160 - (putaran - (self.rot_lama or putaran)) * 220) * dt
+        r[0] = jepit(r[0] + r[1] * dt, -14, 14)
+        self.rot_lama = putaran
+
+        # Kedip: menutup cepat, tertahan sebentar, membuka lebih pelan. Kadang dua kali, kadang lama.
+        if t > self.kedip[1]:
+            a, sayu = self.acak.random(), tuju["kelopak"] > .3 or tuju["lirik"] > .5
+            self.kedip = (t, t + (.34 if a > .82 else self.acak.uniform(1.8, 5)), 2.6 if a < (.5 if sayu else .12) else 1.0)
+        u, panjang = t - self.kedip[0], self.kedip[2]
+        tutup = halus(u / .075) * (1 - halus((u - .075 - .045 * panjang ** 2) / (.15 * panjang)))
+        tutup = max(tutup, g["pejam"], halus(self.tidur * 1.3))
+
+        n = self.naik
+        n[1] += ((800 if self.pergi else 0) - n[0]) * 60 * dt - n[1] * 11 * dt
+        n[0] += n[1] * dt
+        napas = math.sin(t * (1.2 if self.mau_tidur else 1.9)) * 2.4
+        return {
+            "kepala": (h[0], h[1] - self.mulut * 3 - napas * .5, math.radians(rot), r[0] + math.sin(t * 1.3) * 2.2),
+            "matanya": (k["kelopak"] + (1 - k["kelopak"]) * tutup, k["bawah"] + (1 - k["bawah"]) * .1 * tutup, px * 17, py * 9),
+            "alisMulut": (k["alis"] + tutup * 5, k["tekuk"], k["senyum"], max(k["buka"], .1 + self.mulut * 1.25)),
+            "lain": (k["rona"], napas),
+            "badan": (math.sin(t * .55) * 7 + g["x"], g["y"] + n[0] - self.mulut * 4, math.radians(condong)),
+        }
+
+
+# --- gambar ------------------------------------------------------------------
+TITIK = "#version 330\nin vec2 a; out vec2 v; void main(){ v = a*.5+.5; gl_Position = vec4(a, 0., 1.); }"
+
+
+class Kanvas:
+    """Shader badan ditambah satu lapisan (balon ucapan, tanda emosi). Keluarannya BGRA premultiplied."""
+
+    def __init__(self, lebar, tinggi, badan):
+        self.ukuran, self.badan = (lebar, tinggi), badan        # badan = tinggi bagian bawah untuk karakternya
+        self.gl = gl = moderngl.create_standalone_context()
+        kode = (AKAR / "web/karakter.glsl").read_text("utf-8").replace("precision highp float;", "").replace("void main(){", "void utama(){")
+        kode = ("#version 330\n#define varying in\n#define texture2D texture\nout vec4 hasil;\n#define gl_FragColor hasil\n"
+                + kode + "\nvoid main(){ utama(); hasil = hasil.bgra; }")
+        self.p = gl.program(vertex_shader=TITIK, fragment_shader=kode)
+        self.p2 = gl.program(vertex_shader=TITIK, fragment_shader="#version 330\nin vec2 v; out vec4 h; uniform sampler2D g;"
+                             " void main(){ h = texture(g, vec2(v.x, 1.-v.y)).bgra; }")
+        segitiga = gl.buffer(array.array("f", [-1, -1, 3, -1, -1, 3]).tobytes())
+        self.v, self.v2 = (gl.vertex_array(p, [(segitiga, "2f", "a")]) for p in (self.p, self.p2))
+        im = Image.open(AKAR / "web/saga.webp").convert("RGBA")
+        self.t = gl.texture(im.size, 4, im.convert("RGBa").tobytes())
+        self.t.build_mipmaps()
+        self.t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR)
+        self.t.repeat_x = self.t.repeat_y = False
+        self.lapis = gl.texture(self.ukuran, 4, bytes(lebar * tinggi * 4))
+        self.fbo = gl.framebuffer([gl.renderbuffer(self.ukuran, 4)])
+        self.p["bidang"].value = BIDANG
+        gl.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
+
+    def pasang_lapis(self, im):
+        self.lapis.write(im.convert("RGBa").tobytes())
+
+    def gambar(self, pose, tujuan):
+        self.fbo.use()
+        self.fbo.clear()
+        for n, nilai in pose.items():
+            self.p[n].value = nilai
+        self.gl.disable(moderngl.BLEND)
+        self.fbo.viewport = (0, 0, self.ukuran[0], self.badan)
+        self.t.use()
+        self.v.render()
+        self.gl.enable(moderngl.BLEND)
+        self.fbo.viewport = (0, 0, *self.ukuran)
+        self.lapis.use()
+        self.v2.render()
+        self.fbo.read_into(tujuan, components=4)
+
+    def tutup(self):
+        self.gl.release()
+
+
+def _huruf(ukuran, *nama):
+    for n in nama:
+        try:
+            return ImageFont.truetype(n, ukuran)
+        except OSError:
+            continue
+    return ImageFont.load_default(ukuran)
+
+
+def _bungkus(teks, huruf, lebar, per_huruf=False):
+    baris, kini = [], ""
+    for k in (teks if per_huruf else teks.split(" ")):
+        coba = kini + ("" if per_huruf or not kini else " ") + k
+        if kini and huruf.getlength(coba) > lebar:
+            baris.append(kini)
+            kini = k
+        else:
+            kini = coba
+    return baris + [kini] if kini else baris
+
+
+def gambar_lapis(ukuran, badan, teks="", asli="", dekor=""):
+    """Balon ucapan di atas kepala dan tanda emosi. Digambar dua kali lebih besar supaya tepinya halus."""
+    L, T = ukuran[0] * 2, ukuran[1] * 2
+    im = Image.new("RGBA", (L, T))
+    d = ImageDraw.Draw(im)
+    s = badan * 2 / BIDANG[3]
+    puncak = T - badan * 2 + 62 * s             # ujung rambut
+    if teks:
+        besar = max(28, int(badan * .092))
+        h1, h2 = _huruf(besar, "seguisb.ttf", "segoeui.ttf"), _huruf(int(besar * .74), "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc")
+        isi = L * .9 - besar * 2
+        a, b = _bungkus(asli, h2, isi, True)[:2] if asli else [], _bungkus(teks, h1, isi)[:4]
+        ta, tb = int(besar * 1.05), int(besar * 1.32)
+        lebar = max([h2.getlength(x) for x in a] + [h1.getlength(x) for x in b]) + besar * 1.7
+        tinggi = len(a) * ta + len(b) * tb + besar * 1.0
+        x, y = (L - lebar) / 2, max(4, puncak - tinggi - besar * .7)
+        ekor = L / 2 - 20 * s
+        d.polygon([(ekor - besar * .5, y + tinggi - 6), (ekor + besar * .5, y + tinggi - 6), (ekor + besar * .1, y + tinggi + besar * .62)], fill="#a78be0")
+        d.rounded_rectangle((x, y, x + lebar, y + tinggi), besar * .75, fill=(38, 36, 56, 240), outline="#a78be0", width=5)
+        d.polygon([(ekor - besar * .36, y + tinggi - 6), (ekor + besar * .36, y + tinggi - 6), (ekor + besar * .08, y + tinggi + besar * .4)], fill=(38, 36, 56, 255))
+        ty = y + besar * .42
+        for k in a:
+            d.text((L / 2, ty), k, "#c3b6ee", h2, "ma")
+            ty += ta
+        for k in b:
+            d.text((L / 2, ty), k, "#ffffff", h1, "ma")
+            ty += tb
+    if dekor:
+        kiri, atas = 195 * s, T - badan * 2 + 215 * s
+        kanan, tebal = 850 * s, int(11 * s)
+        if dekor == "kesal":
+            for sx, sy in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
+                d.line([(kiri + sx * 34 * s, atas + sy * 10 * s), (kiri + sx * 13 * s, atas + sy * 13 * s), (kiri + sx * 10 * s, atas + sy * 34 * s)],
+                       fill="#f0626c", width=tebal, joint="curve")
+        elif dekor == "kaget":
+            for sudut in (-75, -45, -15):
+                c, i = math.cos(math.radians(sudut)), math.sin(math.radians(sudut))
+                d.line([(kanan + c * 24 * s, atas + i * 24 * s), (kanan + c * 66 * s, atas + i * 66 * s)], fill="#ffd45e", width=tebal)
+        elif dekor == "malu":
+            for j, r in enumerate((30, 21, 12)):
+                d.arc((kanan - r * s, atas - r * .8 * s, kanan + r * s, atas + r * .8 * s), j * 70, j * 70 + 300, fill="#f38aa0", width=int(6 * s))
+        elif dekor == "ngantuk":
+            for j, b in enumerate((34, 48, 64)):
+                d.text((kanan + (j * 30 - 30) * s, atas - j * 42 * s), "z", "#eeedf5", _huruf(int(b * s), "seguisb.ttf"), "mm",
+                       stroke_width=int(4 * s), stroke_fill="#5b5488")
+    return im.resize(ukuran, Image.LANCZOS)
+
+
+# --- suara -------------------------------------------------------------------
+class Pemutar:
+    def __init__(self):
+        self.alat = None
+        self.keras = 0.0
+        self.habis = True
+
+    def putar(self, data):
+        self.henti()
+        bunyi = miniaudio.decode(data, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=LAJU).samples
+        self.habis = False
+
+        def alir():
+            i, perlu = 0, (yield b"")
+            while i < len(bunyi):
+                potong = bunyi[i:i + perlu]
+                i += perlu
+                contoh = potong[::16]
+                self.keras = math.sqrt(sum(x * x for x in contoh) / max(1, len(contoh))) / 32768
+                perlu = yield potong
+            self.keras = 0.0
+            yield array.array("h", bytes(perlu * 2))        # penutup senyap supaya ujungnya tidak terpotong
+            self.habis = True
+
+        isi = alir()
+        next(isi)
+        # Alat hanya dibuka selagi bicara: aliran audio yang terus terbuka mencegah laptop tidur.
+        self.alat = miniaudio.PlaybackDevice(output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=LAJU, buffersize_msec=60)
+        self.alat.start(isi)
+
+    def henti(self):
+        if self.alat:
+            self.alat.close()
+            self.alat = None
+        self.keras, self.habis = 0.0, True
+
+
+# --- sambungan ke server -----------------------------------------------------
+class Sambungan(threading.Thread):
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.masuk = queue.Queue()
+        self.loop = self.ws = None
+
+    def run(self):
+        asyncio.run(self._jalan())
+
+    async def _jalan(self):
+        self.loop = asyncio.get_running_loop()
+        gagal = 0
+        async with aiohttp.ClientSession() as s:
+            while gagal < 20:
+                try:
+                    async with s.ws_connect(f"http://127.0.0.1:{PORT}/ws", origin=f"http://127.0.0.1:{PORT}", max_msg_size=0, heartbeat=25) as self.ws:
+                        gagal = 0
+                        self.masuk.put({"jenis": "tersambung"})
+                        async for m in self.ws:
+                            if m.type == aiohttp.WSMsgType.TEXT:
+                                self.masuk.put(json.loads(m.data))
+                except (aiohttp.ClientError, OSError):
+                    pass
+                gagal += 1
+                await asyncio.sleep(.5)
+        self.masuk.put({"jenis": "tamat"})
+
+    def kirim(self, **data):
+        if self.ws and not self.ws.closed:
+            asyncio.run_coroutine_threadsafe(self.ws.send_json(data), self.loop)
+
+
+# --- Windows -----------------------------------------------------------------
+class _Campur(ctypes.Structure):
+    _fields_ = [("op", ctypes.c_byte), ("bendera", ctypes.c_byte), ("alfa", ctypes.c_ubyte), ("bentuk", ctypes.c_byte)]
+
+
+class _KepalaGambar(ctypes.Structure):
+    _fields_ = [("ukuran", wintypes.DWORD), ("lebar", wintypes.LONG), ("tinggi", wintypes.LONG), ("bidang", wintypes.WORD),
+                ("bit", wintypes.WORD), ("sisa", wintypes.DWORD * 6)]
+
+
+U = ctypes.WinDLL("user32", use_last_error=True)
+G = ctypes.WinDLL("gdi32", use_last_error=True)
+for _f in (U.GetDC, U.GetParent, U.GetForegroundWindow, U.MonitorFromWindow, G.CreateCompatibleDC, G.CreateDIBSection, G.SelectObject):
+    _f.restype = ctypes.c_void_p
+U.GetParent.argtypes = U.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+U.GetWindowThreadProcessId.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD)]
+U.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
+U.GetClassNameW.argtypes = [ctypes.c_void_p, wintypes.LPWSTR, ctypes.c_int]
+U.GetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int]
+U.SetWindowLongW.argtypes = [ctypes.c_void_p, ctypes.c_int, wintypes.LONG]
+U.ReleaseDC.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+U.UpdateLayeredWindow.argtypes = [ctypes.c_void_p] * 6 + [wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+G.CreateCompatibleDC.argtypes = G.DeleteDC.argtypes = G.DeleteObject.argtypes = [ctypes.c_void_p]
+G.CreateDIBSection.argtypes = [ctypes.c_void_p, ctypes.c_void_p, wintypes.UINT, ctypes.c_void_p, ctypes.c_void_p, wintypes.DWORD]
+G.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+
+
+class Lembar:
+    """Memori gambar yang bisa ditulis OpenGL dan langsung ditempel Windows."""
+
+    def __init__(self, lebar, tinggi):
+        kepala = _KepalaGambar(40, lebar, tinggi, 1, 32)        # tinggi positif: baris bawah lebih dulu, sama seperti OpenGL
+        alamat = ctypes.c_void_p()
+        self.dc = G.CreateCompatibleDC(None)
+        self.bmp = G.CreateDIBSection(self.dc, ctypes.byref(kepala), 0, ctypes.byref(alamat), None, 0)
+        self.semula = G.SelectObject(self.dc, self.bmp)
+        self.memori = (ctypes.c_ubyte * (lebar * tinggi * 4)).from_address(alamat.value)
+        self.ukuran = wintypes.SIZE(lebar, tinggi)
+
+    def tempel(self, jendela):
+        nol, campur = wintypes.POINT(0, 0), _Campur(0, 0, 255, 1)
+        return U.UpdateLayeredWindow(jendela, None, None, ctypes.byref(self.ukuran), self.dc, ctypes.byref(nol), 0, ctypes.byref(campur), 2)
+
+    def tutup(self):
+        G.SelectObject(self.dc, self.semula)
+        G.DeleteObject(self.bmp)
+        G.DeleteDC(self.dc)
+
+
+def layar_penuh():
+    """Ada game atau film layar penuh di depan?"""
+    h = U.GetForegroundWindow()
+    if not h:
+        return False
+    nama = ctypes.create_unicode_buffer(64)
+    U.GetClassNameW(h, nama, 64)
+    r = wintypes.RECT()
+    U.GetWindowRect(h, ctypes.byref(r))
+    return nama.value not in ("Progman", "WorkerW", "Shell_TrayWnd", "XamlExplorerHostIslandWindow") and (
+        r.left, r.top, r.right, r.bottom) == (0, 0, U.GetSystemMetrics(0), U.GetSystemMetrics(1))
+
+
+def fokus_sendiri():
+    pid = wintypes.DWORD()
+    U.GetWindowThreadProcessId(U.GetForegroundWindow(), ctypes.byref(pid))
+    return pid.value == os.getpid()
+
+
+class Pojok:
+    def __init__(self, sambungan=None):
+        self.semula = U.GetForegroundWindow()       # sebelum Tk sempat mengambil fokus
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except (AttributeError, OSError):
+            pass
+        self.ingat = {"x": 1.0, "ukuran": "Sedang"}
+        try:
+            self.ingat.update(json.loads(INGAT.read_text("utf-8")))
+        except (OSError, ValueError):
+            pass
+        self.akar = tk.Tk()
+        self.akar.withdraw()
+        self.j = tk.Toplevel(self.akar)
+        self.j.withdraw()
+        self.j.title("Tsumii · badan")
+        self.j.overrideredirect(True)
+        self.j.attributes("-topmost", True)
+        self.gerak, self.pemutar = Gerak(), Pemutar()
+        self.s = sambungan or Sambungan()
+        self.antre = collections.deque()
+        self.kini = None                # yang sedang diucapkan
+        self.bisu_sampai = 0            # kalimat tanpa audio: tampil selama ini
+        self.balon_sampai = 0
+        self.balon = ("", "", "")
+        self.berakhir = True
+        self.memantau = True
+        self.kotak = self.kanvas = self.lembar = None
+        self.seret = None
+        self.lalu = self.cek = time.perf_counter()
+        self.disapa = self.tersembunyi = False
+        self.siapkan_ukuran()
+        self.j.bind("<ButtonPress-1>", self.tekan)
+        self.j.bind("<B1-Motion>", self.geser)
+        self.j.bind("<ButtonRelease-1>", self.lepas)
+        self.j.bind("<Button-3>", self.menu)
+        self.j.configure(cursor="hand2")
+
+    # ukuran dan letak
+    def siapkan_ukuran(self):
+        for x in (self.kanvas, self.lembar):
+            if x:
+                x.tutup()
+        r = wintypes.RECT()
+        U.SystemParametersInfoW(48, 0, ctypes.byref(r), 0)          # layar tanpa taskbar
+        self.area = (r.left, r.top, r.right, r.bottom)
+        self.badan = int((r.bottom - r.top) * UKURAN.get(self.ingat["ukuran"], .42))
+        self.lebar = int(self.badan * BIDANG[2] / BIDANG[3])
+        self.tinggi = self.badan + int(self.badan * .3)             # ruang balon di atas kepala
+        self.kanvas, self.lembar = Kanvas(self.lebar, self.tinggi, self.badan), Lembar(self.lebar, self.tinggi)
+        self.letakkan()
+        self.j.update_idletasks()
+        self.hwnd = U.GetParent(self.j.winfo_id())
+        # LAYERED | TOOLWINDOW (tidak di Alt+Tab) | NOACTIVATE (tidak merebut fokus)
+        U.SetWindowLongW(self.hwnd, -20, U.GetWindowLongW(self.hwnd, -20) | 0x80000 | 0x80 | 0x8000000)
+        self.perbarui_lapis(True)
+
+    def batas(self):
+        tepi = int(self.badan * .1)                                 # ruang kosong di kiri dan kanan badan
+        return self.area[0] - tepi, self.area[2] - self.lebar + tepi
+
+    def letakkan(self):
+        a, b = self.batas()
+        self.x = int(a + (b - a) * jepit(self.ingat["x"], 0, 1))
+        self.j.geometry(f"{self.lebar}x{self.tinggi}+{self.x}+{self.area[3] - self.tinggi}")
+
+    def simpan(self):
+        try:
+            INGAT.write_text(json.dumps(self.ingat), "utf-8")
+        except OSError:
+            pass
+
+    # mouse
+    def tekan(self, e):
+        self.seret = [e.x_root, self.x, False, e.x_root]
+
+    def geser(self, e):
+        if not self.seret:
+            return
+        mulai, x, sudah, lalu = self.seret
+        if not sudah and abs(e.x_root - mulai) < 6:
+            return
+        if not sudah:
+            self.gerak.ekspresi("kaget")
+        a, b = self.batas()
+        self.x = int(jepit(x + e.x_root - mulai, a, b))
+        self.gerak.tarik = jepit(self.gerak.tarik + (e.x_root - lalu) * .12, -5, 5)
+        self.seret[2:] = [True, e.x_root]
+        self.ingat["x"] = (self.x - a) / max(1, b - a)
+        self.j.geometry(f"+{self.x}+{self.area[3] - self.tinggi}")
+
+    def lepas(self, _):
+        digeser, self.seret = self.seret and self.seret[2], None
+        if digeser:
+            self.gerak.ekspresi("kesal", True)
+            self.akar.after(1800, lambda: self.kini or self.gerak.ekspresi("netral"))
+            self.simpan()
+        elif self.kini or self.antre:
+            self.henti()
+            self.s.kirim(jenis="potong")
+        else:
+            self.tulis()
+
+    def menu(self, e):
+        m = tk.Menu(self.akar, tearoff=0, font=("Segoe UI", 10))
+        m.add_command(label="Tulis ke Tsumii", command=self.tulis)
+        m.add_command(label="Bicara lewat mik", command=lambda: self.s.kirim(jenis="panel"))
+        m.add_separator()
+        m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
+        u = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        for n in UKURAN:
+            u.add_command(label=("✓ " if n == self.ingat["ukuran"] else "    ") + n, command=lambda n=n: self.ganti_ukuran(n))
+        m.add_cascade(label="Ukuran", menu=u)
+        for nama, x in (("Pindah ke kiri", 0), ("Pindah ke kanan", 1)):
+            m.add_command(label=nama, command=lambda x=x: self.pindah(x))
+        m.add_separator()
+        m.add_command(label="Tidurkan Tsumii", command=self.tidurkan)
+        U.SetForegroundWindow(self.hwnd)        # tanpa ini menunya tidak menutup saat kamu klik di tempat lain
+        m.tk_popup(e.x_root, e.y_root)
+        m.grab_release()
+
+    def alih_pantau(self):
+        self.memantau = not self.memantau
+        self.s.kirim(jenis="pantau", nyala=self.memantau)
+
+    def ganti_ukuran(self, nama):
+        self.ingat["ukuran"] = nama
+        self.simpan()
+        self.siapkan_ukuran()
+
+    def pindah(self, x):
+        self.ingat["x"] = float(x)
+        self.simpan()
+        self.letakkan()
+        self.gerak.naik = [780.0, 0.0]
+
+    def tidurkan(self):
+        self.henti()
+        self.gerak.pergi = True
+        self.akar.after(700, lambda: self.s.kirim(jenis="tidur"))
+        self.akar.after(3000, self.akar.destroy)
+
+    # kotak tulis
+    def tulis(self):
+        if self.kotak:
+            self.kotak.focus_force()
+            return
+        if not fokus_sendiri():
+            self.semula = U.GetForegroundWindow()
+        k = self.kotak = tk.Toplevel(self.akar, bg="#a78be0", padx=2, pady=2)
+        k.title("Tsumii · tulis")
+        k.overrideredirect(True)
+        k.attributes("-topmost", True)
+        d = tk.Frame(k, bg="#262438", padx=12, pady=8)
+        d.pack()
+        tk.Label(d, text="Tulis ke Tsumii, lalu tekan Enter", bg="#262438", fg="#c3b6ee", font=("Segoe UI", 9)).pack(anchor="w")
+        isi = tk.Entry(d, width=34, bg="#262438", fg="#ffffff", insertbackground="#ffffff", relief="flat", font=("Segoe UI", 12))
+        isi.pack(pady=(4, 0))
+
+        def tutup(_=None):
+            if self.kotak:
+                self.kotak.destroy()
+                self.kotak = None
+                self.akar.after(30, self.kembalikan_fokus)
+
+        def kirim(_):
+            teks = isi.get().strip()[:1000]
+            tutup()
+            if teks:
+                self.s.kirim(jenis="tanya", teks=teks)
+        isi.bind("<Return>", kirim)
+        k.bind("<Escape>", tutup)
+        # Fokus yang pindah ke kolom isian juga memicu FocusOut, jadi pastikan dulu fokusnya benar-benar keluar.
+        k.bind("<FocusOut>", lambda _: self.akar.after(120, lambda: self.kotak is k and k.focus_get() is None and tutup()))
+        k.update_idletasks()
+        l, t = k.winfo_reqwidth(), k.winfo_reqheight()
+        x = jepit(self.x + (self.lebar - l) // 2, self.area[0] + 8, self.area[2] - l - 8)
+        k.geometry(f"+{x}+{self.area[3] - self.badan - t}")
+        k.focus_force()
+        isi.focus_set()
+
+    # percakapan
+    def henti(self):
+        self.antre.clear()
+        self.pemutar.henti()
+        self.kini, self.bisu_sampai, self.berakhir = None, 0, True
+        self.balon_sampai = 0
+
+    def terima(self, d):
+        jenis = d["jenis"]
+        if jenis == "tersambung" and not self.disapa:
+            self.disapa = True
+            self.s.kirim(jenis="tanya", teks="(baru saja membangunkanmu)")
+        elif jenis == "tamat":
+            self.akar.destroy()
+        elif jenis == "layar":
+            self.memantau = d.get("memantau", self.memantau)
+        elif jenis == "mikir":
+            if d.get("pengguna"):
+                self.henti()
+        elif jenis in ("gumam", "ucap", "lanjut"):
+            self.berakhir = False
+            self.antre.append(d)
+        elif jenis == "selesai":
+            self.berakhir = True
+        elif jenis == "diam":
+            self.henti()
+        elif jenis == "galat":
+            self.henti()
+            self.gerak.ekspresi("khawatir")
+            self.balon, self.balon_sampai = (d.get("teks", ""), "", "khawatir"), time.perf_counter() + 6
+
+    def obrolan(self, t):
+        if self.kini and self.pemutar.habis and t > self.bisu_sampai:
+            self.kini = None
+            self.balon_sampai = t + (1.6 if self.berakhir and not self.antre else 6)
+        if self.kini is None and self.antre:
+            d = self.kini = self.antre.popleft()
+            teks = d.get("kalimat") or d.get("teks") or ""
+            if d["jenis"] != "gumam":
+                self.gerak.ekspresi(d.get("ekspresi"), True)
+            self.balon, self.balon_sampai = (teks, d.get("asli") or "", self.gerak.nama), math.inf
+            try:
+                self.pemutar.putar(base64.b64decode(d["audio"]))
+            except Exception as e:      # tanpa audio, atau alat suara sedang tidak ada: teksnya tetap terbaca
+                if d.get("audio"):
+                    print(f"[pojok] suara tidak bisa diputar: {type(e).__name__}: {e}")
+                self.pemutar.henti()
+                self.bisu_sampai = t + .9 + len(teks) * .055
+        if self.berakhir and self.kini is None and t > self.balon_sampai and self.balon[0]:
+            self.balon = ("", "", "")
+            self.gerak.ekspresi("netral")
+        self.gerak.sibuk = bool(self.kini or self.antre or self.balon[0])
+
+    def perbarui_lapis(self, paksa=False):
+        dekor = EKSPRESI[self.gerak.nama].get("dekor", "")
+        if self.gerak.mau_tidur:
+            dekor = "ngantuk"
+        kunci = (self.balon[0], self.balon[1], dekor)
+        if paksa or kunci != getattr(self, "kunci_lapis", None):
+            self.kunci_lapis = kunci
+            self.kanvas.pasang_lapis(gambar_lapis((self.lebar, self.tinggi), self.badan, *kunci))
+
+    def detak(self):
+        t = time.perf_counter()
+        dt, self.lalu = t - self.lalu, t
+        try:
+            while True:
+                self.terima(self.s.masuk.get_nowait())
+        except queue.Empty:
+            pass
+        except tk.TclError:
+            return
+        self.obrolan(t)
+        if t - self.cek > 1:
+            self.cek = t
+            diam = lama_diam()
+            if self.gerak.mau_tidur and diam < 2:
+                self.gerak.ekspresi("kaget", True)
+                self.akar.after(1200, lambda: self.kini or self.gerak.ekspresi("netral"))
+            self.gerak.mau_tidur = diam > 180 and not self.gerak.sibuk
+            sembunyi = layar_penuh()
+            if sembunyi != self.tersembunyi:
+                self.tersembunyi = sembunyi
+                self.j.withdraw() if sembunyi else self.tampilkan()
+        m = wintypes.POINT()
+        U.GetCursorPos(ctypes.byref(m))
+        mx, my = self.x + self.lebar * .47, self.area[3] - self.badan * .43
+        self.gerak.pandang = (jepit((m.x - mx) / (self.area[2] * .3), -1, 1), jepit((m.y - my) / (self.area[3] * .4), -1, 1))
+        if not self.seret:
+            self.gerak.tarik *= math.exp(-dt * 6)
+        g, tuju = self.gerak, jepit((self.pemutar.keras - .012) * 5.5, 0, 1)
+        g.mulut += (tuju - g.mulut) * (.6 if tuju > g.mulut else .35)
+        pose = g.langkah(dt)
+        if not self.tersembunyi:
+            self.perbarui_lapis()
+            self.kanvas.gambar(pose, self.lembar.memori)
+            self.lembar.tempel(self.hwnd)
+        jarak = 250 if self.tersembunyi and not self.antre else 66 if g.mau_tidur else 30
+        self.akar.after(max(1, jarak - int((time.perf_counter() - t) * 1000)), self.detak)
+
+    def tampilkan(self):
+        if not fokus_sendiri():
+            self.semula = U.GetForegroundWindow()
+        self.j.deiconify()
+        self.j.attributes("-topmost", True)
+        for jeda in (1, 60, 250):
+            self.akar.after(jeda, self.kembalikan_fokus)
+
+    def kembalikan_fokus(self):
+        """Tk mengambil fokus saat jendelanya muncul; kembalikan supaya ketikan pengguna tidak salah masuk."""
+        if self.semula and not self.kotak and fokus_sendiri():
+            U.SetForegroundWindow(self.semula)
+
+    def jalan(self):
+        self.s.start()
+        self.detak()
+        self.tampilkan()
+        self.akar.mainloop()
+        self.pemutar.henti()
+
+
+if __name__ == "__main__":
+    Pojok().jalan()

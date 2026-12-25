@@ -6,7 +6,7 @@ Tsumii adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sed
 
 ![Tsumii menegur karena pindah ke YouTube](media/kesal.png)
 
-Tsumii karakter orisinal. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat shader WebGL, tanpa Live2D.
+Tsumii karakter orisinal. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat satu shader, tanpa Live2D. Shader yang sama dipakai badannya di pojok layar (OpenGL) dan halaman demonya (WebGL).
 
 ## Cara kerja
 
@@ -16,16 +16,26 @@ jendela aktif ──> saringan privasi ──> aturan "patut dikomentari?" ─�
 suara / tulisanmu ───────────────────────────────────────────────────┘
 ```
 
-- **Kapan bicara ditentukan kode, apa yang dikatakan ditentukan Claude.** Kegiatan harus menetap 20 detik dan ada jeda minimal 4 menit antar celetukan. Jadi dia tidak cerewet dan jatah Claude tidak terbuang.
+- **Kapan bicara ditentukan kode, apa yang dikatakan ditentukan Claude.** Kegiatan harus menetap 20 detik dan ada jeda minimal 2 menit antar celetukan. Jadi dia tidak cerewet dan jatah Claude tidak terbuang.
 - **Otaknya tidak punya tangan.** Claude dijalankan tanpa alat apa pun, jadi judul jendela yang berisi perintah jahat tidak bisa menyentuh komputermu.
-- **Jawaban dialirkan.** Begitu Claude selesai menulis kalimat pertama, teksnya tampil dan suaranya dibuat, sementara kalimat berikutnya masih ditulis. Di laptop pembuatnya kalimat pertama siap sekitar 1,2 detik; suara gratis Edge menambah 2,5 sampai 5 detik.
+- **Jawaban dialirkan.** Begitu Claude selesai menulis kalimat pertama, teksnya tampil dan suaranya dibuat, sementara kalimat berikutnya masih ditulis. Di laptop pembuatnya kata pertama Claude keluar sekitar 0,8 detik; suaranya menambah 0,5 sampai 1 detik, atau 2,5 sampai 5 detik dengan suara gratis Edge.
 - **Geraknya bertahap.** Mata bergerak dulu, kepala menyusul, rambut paling akhir. Bukaan mulut mengikuti keras suara.
 
 ## Menjalankan
 
 Butuh Windows, Python 3.12 ke atas, Chrome atau Edge, dan [Claude Code](https://claude.com/claude-code) yang sudah login.
 
-Klik dua kali `jalankan.bat`; Tsumii terbuka di Edge (Firefox tidak mendukung mik dan jendela kecilnya). Tombol **Tempel di layar** memindahkan Tsumii ke jendela kecil yang selalu di atas.
+Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, seperti VTuber.
+
+![Beberapa pose Tsumii di pojok layar](media/pojok.png)
+
+| Lakukan | Hasilnya |
+|---|---|
+| Klik badannya | Menulis ke Tsumii, atau memotong ucapannya |
+| Geser | Memindahkannya sepanjang tepi bawah layar |
+| Klik kanan | Mik, jeda pantauan, ukuran, tidurkan |
+
+Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit. Mik memakai pengenal suara Edge, jadi membuka satu jendela kecil. Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
 
 Untuk mengatur nama panggilan, suara, jeda, atau daftar rahasia, salin `setelan.contoh.json` menjadi `setelan.json`.
 
@@ -35,9 +45,9 @@ Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo 
 
 Tsumii menyambung obrolan yang berhenti dan membuka topik baru sendiri, sekitar tiap 2,5 menit. Kalau tidak dijawab, dia makin jarang memulai (sampai sekitar 20 menit sekali). Dia diam saat kamu di aplikasi chat atau rapat, membuka jendela rahasia, atau tidak menyentuh laptop. Atur lewat `jeda_inisiatif_detik`; nilai `0` mematikannya.
 
-### Subtitle di layar
+### Subtitle
 
-Saat jendela Tsumii tertutup aplikasi lain, terjemahannya melayang di bagian bawah layar. Kliknya tembus dan tidak merebut fokus. Kamu tetap bicara atau menulis dalam bahasa Indonesia. Kalau ingin Tsumii berbicara bahasa Indonesia, ubah `bahasa_suara` menjadi `"id"`.
+Terjemahannya tampil di balon di atas kepala Tsumii. Pada tampilan `"jendela"`, saat halamannya tertutup aplikasi lain, terjemahannya melayang di bagian bawah layar. Kliknya tembus dan tidak merebut fokus. Kamu tetap bicara atau menulis dalam bahasa Indonesia. Kalau ingin Tsumii berbicara bahasa Indonesia, ubah `bahasa_suara` menjadi `"id"`.
 
 ### Suara
 

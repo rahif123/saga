@@ -7,3 +7,5 @@ setelan.json
 .env
 .env.*
 .cache-suara/
+tsumii.log
+.pojok.json

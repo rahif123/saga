@@ -5,6 +5,8 @@ import json
 import os
 import random
 import re
+import socket
+import subprocess
 import sys
 import time
 from datetime import datetime
@@ -12,6 +14,7 @@ from datetime import datetime
 from aiohttp import WSMsgType, web
 
 from . import pantau
+from .mesin import ikat_umur
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
 from .suara import Suara, baca_env, kalimat_jadi
 
@@ -42,6 +45,7 @@ class Tsumii:
         self.tugas = None
         self.nomor = 0
         self.gumam_lalu = None
+        self.badan = self.job = None    # proses badan di pojok layar
         self.subtitel = None    # proses subtitle melayang
 
     async def siarkan(self, data):
@@ -51,7 +55,20 @@ class Tsumii:
             except (ConnectionError, RuntimeError):
                 self.klien.discard(ws)
 
+    async def munculkan_badan(self):
+        self.badan = await asyncio.create_subprocess_exec(
+            sys.executable, "-m", "saga.pojok", cwd=AKAR, env={**os.environ, "SAGA_PORT": str(PORT)},
+            creationflags=0x08000000)
+        self.job = ikat_umur(self.badan.pid)
+
+    async def potong(self):
+        if self.tugas and not self.tugas.done():
+            self.tugas.cancel()
+        await self.siarkan({"jenis": "diam"})
+
     async def tampilkan_subtitel(self, teks):
+        if self.badan and self.badan.returncode is None:
+            return                  # badan di pojok punya balon ucapannya sendiri
         if self.subtitel is None or self.subtitel.returncode is not None:
             if not teks:
                 return
@@ -70,7 +87,7 @@ class Tsumii:
                 "lama": int(self.pengamat.lama())}
 
     async def bicara(self, pesan, bergumam=False):
-        await self.siarkan({"jenis": "mikir"})
+        await self.siarkan({"jenis": "mikir", "pengguna": bergumam})
         pilihan = [g for g in self.suara.gumam.get(self.suara.sumber, ()) if g is not self.gumam_lalu]
         if bergumam and pilihan:
             self.gumam_lalu = random.choice(pilihan)
@@ -192,6 +209,16 @@ class Tsumii:
                 self.mulai_bicara(f"<kejadian>{alasan}</kejadian>")
 
 
+def _keluar():
+    raise web.GracefulExit()
+
+
+def buka_halaman(akhiran=""):
+    """Edge dengan profil sendiri: Firefox tidak punya pengenal suara, dan profil biasa bisa memakai jendela lama."""
+    subprocess.Popen(["cmd", "/c", "start", "", "msedge", f"--user-data-dir={AKAR / '.profil-edge'}", "--no-first-run",
+                      "--no-default-browser-check", f"--app=http://127.0.0.1:{PORT}/{akhiran}"], creationflags=0x08000000)
+
+
 KUNCI = web.AppKey("saga", Tsumii)
 
 
@@ -217,6 +244,12 @@ async def ws_masuk(req):
                 saga.mulai_bicara(f"Dia berkata: {str(d['teks']).strip()[:1000]}", dari_pengguna=True)
             elif jenis == "subtitel":
                 await saga.tampilkan_subtitel(" ".join(str(d.get("teks", "")).split())[:300])
+            elif jenis == "potong":
+                await saga.potong()
+            elif jenis == "panel":
+                buka_halaman("?panel")
+            elif jenis == "tidur":
+                asyncio.get_running_loop().call_later(.2, _keluar)
             elif jenis == "dengar":
                 saga.didengar = bool(d.get("nyala"))
             elif jenis == "pantau":
@@ -256,6 +289,10 @@ def buat_app(setelan=None, pantau_nyala=True):
             if saga.s["bahasa_suara"] == "ja":
                 await saga.suara.mulai()
         panas = asyncio.create_task(pemanasan()) if pantau_nyala else None
+        if pantau_nyala and saga.s["tampilan"] == "pojok":
+            await saga.munculkan_badan()
+        elif pantau_nyala:
+            asyncio.get_running_loop().call_later(1, buka_halaman)
         yield
         for x in (t, panas):
             if x:
@@ -264,13 +301,20 @@ def buat_app(setelan=None, pantau_nyala=True):
             saga.otak.penyegar.cancel()
         await saga.otak.tutup()
         await saga.suara.tutup()
+        if saga.badan and saga.badan.returncode is None:
+            saga.badan.terminate()
         if saga.subtitel and saga.subtitel.returncode is None:
             saga.subtitel.stdin.close()
 
     async def beranda(_):
         return web.FileResponse(AKAR / "web" / "index.html")
 
+    async def pamit(_):
+        for ws in list(saga.klien):         # sambungan yang masih terbuka menahan server sampai satu menit
+            await ws.close()
+
     app.cleanup_ctx.append(hidup)
+    app.on_shutdown.append(pamit)
     app.router.add_get("/", beranda)
     app.router.add_get("/ws", ws_masuk)
     app.router.add_static("/", AKAR / "web")
@@ -278,9 +322,14 @@ def buat_app(setelan=None, pantau_nyala=True):
 
 
 def main():
+    with socket.socket() as s:
+        if s.connect_ex(("127.0.0.1", PORT)) == 0:
+            return                              # sudah bangun; cukup satu Tsumii
+    if sys.stdout is None:                      # dijalankan tanpa jendela konsol
+        sys.stdout = sys.stderr = open(AKAR / "tsumii.log", "w", encoding="utf-8", buffering=1)
     baca_env(AKAR / ".env")
     print(f"Tsumii bangun di http://127.0.0.1:{PORT}  (Ctrl+C untuk menidurkannya)")
-    web.run_app(buat_app(), host="127.0.0.1", port=PORT, print=None)
+    web.run_app(buat_app(), host="127.0.0.1", port=PORT, print=None, shutdown_timeout=3)
 
 
 if __name__ == "__main__":

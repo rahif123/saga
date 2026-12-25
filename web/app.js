@@ -5,6 +5,9 @@ const $ = (id) => document.getElementById(id);
 const DEMO = !(["127.0.0.1", "localhost"].includes(location.hostname) && location.port !== "")
   || new URLSearchParams(location.search).has("demo");
 
+// Dibuka dari badan di pojok layar: halaman ini hanya untuk mik dan pengaturan, tidak bersuara.
+const PANEL = new URLSearchParams(location.search).has("panel");
+
 const saga = new Karakter($("saga"));
 let keadaan = "diam";            // diam | dengar | mikir | bicara
 let konteks, analis, sumber, pip, ws, memantau = true, denyutSuara = 0, sudahBangun = false;
@@ -116,7 +119,7 @@ async function putar(u) {
 // Subtitle melayang hanya bila Tsumii sedang tertutup aplikasi lain; kalau terlihat, kotak dialognya cukup.
 let subtitelNyala = localStorage.getItem("subtitel") !== "mati", subtitelTampil = false;
 function subtitelLayar(teks) {
-  const isi = subtitelNyala && !pip && !document.hasFocus() ? teks : "";
+  const isi = subtitelNyala && !PANEL && !pip && !document.hasFocus() ? teks : "";
   if ((!isi && !subtitelTampil) || ws?.readyState !== 1) return;
   subtitelTampil = !!isi;
   ws.send(JSON.stringify({ jenis: "subtitel", teks: isi }));
@@ -239,8 +242,9 @@ function dengar() {
   p.start();
 }
 
+const potong = () => { berhentiBicara(); selesaiBicara(); };
 $("mik").onclick = () => {
-  if (keadaan === "bicara") { berhentiBicara(); selesaiBicara(); }
+  if (keadaan === "bicara") { potong(); ws?.readyState === 1 && ws.send('{"jenis":"potong"}'); }
   else if (keadaan === "dengar") pengenal?.stop();
   else dengar();
 };
@@ -279,6 +283,7 @@ function sambung() {
       aturKeadaan("mikir");
       tulis("…", "mikir");
     }
+    else if (d.jenis === "diam") { if (keadaan === "bicara") potong(); }
     else if (d.jenis === "gumam") bergumam(d);
     else if (d.jenis === "tulis") { if (keadaan === "mikir" && !gumaman) { tulis(d.kalimat); saga.ekspresi(d.ekspresi); } }
     else if (d.jenis === "ucap") ucap(d);
@@ -343,12 +348,12 @@ $("bangun").onclick = async () => {
   konteks = new AudioContext();
   analis = konteks.createAnalyser();
   analis.fftSize = 512;
-  analis.connect(konteks.destination);
+  if (!PANEL) analis.connect(konteks.destination);
   await konteks.resume();
   sudahBangun = true;
   $("mulai").close();
   if (tertunda.length) { const [d, ...sisa] = tertunda; ucap(d); sisa.forEach(lanjut); }
   else if (DEMO) ucap({ ekspresi: "kesal", teks: "Lama sekali. Bukan berarti aku menunggu, ya." });
-  else ws.readyState === 1 && ws.send(JSON.stringify({ jenis: "tanya", teks: "(baru saja membangunkanmu)" }));
+  else if (!PANEL) ws.readyState === 1 && ws.send(JSON.stringify({ jenis: "tanya", teks: "(baru saja membangunkanmu)" }));
 };
 window.__saga = { saga, ucap };   // pegangan untuk uji otomatis

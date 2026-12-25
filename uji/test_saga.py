@@ -1,4 +1,5 @@
 import asyncio
+import random
 import tempfile
 import time
 import unittest
@@ -7,9 +8,9 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import server
+from saga import pojok, server
 from saga.suara import Suara, kalimat_jadi
-from saga.otak import Otak, baris_jadi, bingkai_layar, urai
+from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
 
@@ -239,6 +240,44 @@ class Dwibahasa(unittest.TestCase):
             w = Otak(bahasa=b).watak
             self.assertNotIn("{", w)
             self.assertIn("kesal, malu", w)
+
+
+class Badan(unittest.TestCase):
+    def jalan(self, g, detik):
+        return [g.langkah(1 / 30) for _ in range(int(detik * 30))]
+
+    def test_muncul_lalu_diam_di_tempat(self):
+        g = pojok.Gerak()
+        pose = self.jalan(g, 3)
+        self.assertGreater(pose[0]["badan"][1], 600)
+        self.assertLess(abs(pose[-1]["badan"][1]), 15)
+
+    def test_bergerak_sendiri_dan_tetap_wajar(self):
+        g, pernah = pojok.Gerak(random.Random(3)), set()
+        g.naik = [0.0, 0.0]
+        for _ in range(180 * 30):
+            u = g.langkah(1 / 30)
+            pernah.add(g.tingkah and g.tingkah[0])
+            self.assertGreater(u["badan"][1], -50)                      # lebih tinggi dari ini potongan bawahnya terlihat
+            self.assertLess(abs(u["badan"][2]), .12)
+            self.assertTrue(-.13 <= u["matanya"][0] <= 1)
+        self.assertGreaterEqual(len(pernah), 6)
+
+    def test_tidur_memejamkan_mata_dan_tidak_bertingkah(self):
+        g = pojok.Gerak()
+        g.mau_tidur = True
+        self.assertGreater(self.jalan(g, 12)[-1]["matanya"][0], .95)
+        self.assertIsNone(g.tingkah)
+
+    def test_tiap_ekspresi_punya_gerakan(self):
+        self.assertEqual(set(pojok.SAAT_BICARA), set(EKSPRESI))
+        self.assertEqual(set(pojok.EKSPRESI), set(EKSPRESI))
+        self.assertLessEqual(set(pojok.SAAT_BICARA.values()) | set(pojok.SANTAI), set(pojok.TINGKAH))
+
+    def test_balon_muat(self):
+        im = pojok.gambar_lapis((400, 400), 300, "Kalimat yang lumayan panjang " * 4, "ながいにほんごのぶんしょう" * 3, "kesal")
+        kiri, _, kanan, bawah = im.getbbox()
+        self.assertTrue(kiri >= 0 and kanan <= 400 and bawah < 250)
 
 
 class Penyegaran(unittest.IsolatedAsyncioTestCase):
