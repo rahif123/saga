@@ -20,6 +20,8 @@ from .suara import Suara, baca_env, kalimat_jadi
 
 PORT = int(os.environ.get("SAGA_PORT", 8765))
 ASAL_SAH = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
+# Tanpa batas ini numpy memesan sekitar 600 MB untuk puluhan utas yang tidak terpakai, di tiap proses.
+HEMAT = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "4"}
 INANG_SAH = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 
@@ -58,7 +60,7 @@ class Tsumii:
 
     async def munculkan_badan(self):
         self.badan = await asyncio.create_subprocess_exec(
-            sys.executable, "-m", "saga.pojok", cwd=AKAR, env={**os.environ, "SAGA_PORT": str(PORT)},
+            sys.executable, "-m", "saga.pojok", cwd=AKAR, env={**os.environ, **HEMAT, "SAGA_PORT": str(PORT)},
             creationflags=0x08000000)
         self.job = ikat_umur(self.badan.pid)
 
@@ -69,7 +71,7 @@ class Tsumii:
             self.telinga = await asyncio.create_subprocess_exec(
                 sys.executable, "-m", "saga.telinga", self.s["model_telinga"], self.s["nama_karakter"], cwd=AKAR,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-                env={**os.environ, "HF_HUB_DISABLE_TELEMETRY": "1"}, creationflags=0x08000000)
+                env={**os.environ, **HEMAT, "HF_HUB_DISABLE_TELEMETRY": "1"}, creationflags=0x08000000)
             self.job_telinga = ikat_umur(self.telinga.pid)
             await self.siarkan({"jenis": "telinga", "keadaan": "menyiapkan"})
             self.simak = asyncio.create_task(self._simak(self.telinga))

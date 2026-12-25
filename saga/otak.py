@@ -66,6 +66,19 @@ Contoh:
 [malu] べ、別に心配してるわけじゃないから。 || B-bukannya aku khawatir, ya.""",
 }
 JEPANG = re.compile(r"[\u3041-\u30ff\u4e00-\u9fff]")
+MULAI_JEPANG = re.compile(r"(?:\[\w+\]\s*)?[「『（…]*[\u3041-\u30ff\u4e00-\u9fff]")
+
+
+def _pasangan(baris):
+    """Pecah 'Jepang || Indonesia', termasuk bila Claude menaruh beberapa pasang di satu baris."""
+    ucapan, *sisa = baris.split("||")
+    for n, bagian in enumerate(sisa):
+        jepang = MULAI_JEPANG.search(bagian)
+        batas = jepang.start() if jepang and (bagian[:jepang.start()].strip() or n + 1 < len(sisa)) else len(bagian)
+        yield ucapan, bagian[:batas]
+        ucapan = bagian[batas:]
+    if ucapan.strip():
+        yield ucapan, ""
 
 
 def baris_jadi(teks, selesai=False):
@@ -73,11 +86,11 @@ def baris_jadi(teks, selesai=False):
     batas = len(teks) if selesai else teks.rfind("\n") + 1
     hasil = []
     for baris in teks[:batas].splitlines():
-        ucapan, pisah, subtitle = baris.partition("||")
-        ekspresi, ucapan = urai(ucapan)
-        subtitle = urai(subtitle)[1] if pisah else ucapan
-        if ucapan or subtitle:
-            hasil.append((ekspresi, ucapan or subtitle, subtitle or ucapan))
+        for ucapan, subtitle in _pasangan(baris):
+            ekspresi, ucapan = urai(ucapan)
+            subtitle = urai(subtitle)[1]
+            if ucapan or subtitle:
+                hasil.append((ekspresi, ucapan or subtitle, subtitle or ucapan))
     return hasil, batas
 
 

@@ -243,6 +243,24 @@ class Dwibahasa(unittest.TestCase):
             self.assertIn("kesal, malu", w)
 
 
+class BarisBerantakan(unittest.TestCase):
+    def test_dua_pasang_dalam_satu_baris(self):
+        teks = "[malu] アイドル…? || Idola...? Yah, apa aja boleh. [senyum] 応援するなら嬉しいけど || Y-yah, kalau kamu dukung, aku senang."
+        self.assertEqual(baris_jadi(teks, True)[0], [
+            ("malu", "アイドル…?", "Idola...? Yah, apa aja boleh."),
+            ("senyum", "応援するなら嬉しいけど", "Y-yah, kalau kamu dukung, aku senang.")])
+
+    def test_subtitle_tidak_pernah_memuat_huruf_jepang(self):
+        for teks in ("はあ? || Hah? べ、別に || B-bukan", "はあ? || Hah? べ、別に", "はあ? || Hah? んー || Hmm. ほら || Tuh."):
+            for _, ucapan, subtitle in baris_jadi(teks, True)[0]:
+                if subtitle != ucapan:
+                    self.assertIsNone(pojok.JEPANG.search(subtitle), subtitle)
+
+    def test_balon_tidak_keluar_layar(self):
+        im = pojok.gambar_lapis((400, 400), 300, "Kalimat yang lumayan panjang " * 3, tampak=(0, 370))
+        self.assertLessEqual(im.getbbox()[2], 370)
+
+
 class MelihatLayar(unittest.TestCase):
     def test_hanya_saat_diminta(self):
         for ya in ("Tsumii, lihat layarku deh", "coba liat layar aku", "Liatin screen gue dong", "error di layarku ini kenapa?",

@@ -24,6 +24,7 @@ import miniaudio
 import moderngl
 from PIL import Image, ImageDraw, ImageFont
 
+from .otak import JEPANG
 from .pantau import lama_diam
 
 AKAR = Path(__file__).resolve().parent.parent
@@ -235,8 +236,8 @@ def _bungkus(teks, huruf, lebar, per_huruf=False):
     return baris + [kini] if kini else baris
 
 
-def gambar_lapis(ukuran, badan, teks="", asli="", dekor=""):
-    """Balon ucapan di atas kepala dan tanda emosi. Digambar dua kali lebih besar supaya tepinya halus."""
+def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", tampak=None):
+    """Balon ucapan di atas kepala dan tanda emosi. tampak = (kiri, kanan) bagian yang ada di dalam layar. Digambar dua kali lebih besar supaya tepinya halus."""
     L, T = ukuran[0] * 2, ukuran[1] * 2
     im = Image.new("RGBA", (L, T))
     d = ImageDraw.Draw(im)
@@ -244,23 +245,24 @@ def gambar_lapis(ukuran, badan, teks="", asli="", dekor=""):
     puncak = T - badan * 2 + 62 * s             # ujung rambut
     if teks:
         besar = max(28, int(badan * .092))
-        h1, h2 = _huruf(besar, "seguisb.ttf", "segoeui.ttf"), _huruf(int(besar * .74), "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc")
-        isi = L * .9 - besar * 2
+        h1, h2 = _huruf(besar, *(("YuGothB.ttc", "meiryob.ttc") if JEPANG.search(teks) else ("seguisb.ttf", "segoeui.ttf"))), _huruf(int(besar * .74), "YuGothM.ttc", "meiryo.ttc", "msgothic.ttc")
+        kiri, kanan = (tampak[0] * 2 + 8, tampak[1] * 2 - 8) if tampak else (8, L - 8)
+        isi = min(L * .9, kanan - kiri) - besar * 2
         a, b = _bungkus(asli, h2, isi, True)[:2] if asli else [], _bungkus(teks, h1, isi)[:4]
         ta, tb = int(besar * 1.05), int(besar * 1.32)
         lebar = max([h2.getlength(x) for x in a] + [h1.getlength(x) for x in b]) + besar * 1.7
         tinggi = len(a) * ta + len(b) * tb + besar * 1.0
-        x, y = (L - lebar) / 2, max(4, puncak - tinggi - besar * .7)
+        x, y = jepit((L - lebar) / 2, kiri, max(kiri, kanan - lebar)), max(4, puncak - tinggi - besar * .7)
         ekor = L / 2 - 20 * s
         d.polygon([(ekor - besar * .5, y + tinggi - 6), (ekor + besar * .5, y + tinggi - 6), (ekor + besar * .1, y + tinggi + besar * .62)], fill="#a78be0")
         d.rounded_rectangle((x, y, x + lebar, y + tinggi), besar * .75, fill=(38, 36, 56, 240), outline="#a78be0", width=5)
         d.polygon([(ekor - besar * .36, y + tinggi - 6), (ekor + besar * .36, y + tinggi - 6), (ekor + besar * .08, y + tinggi + besar * .4)], fill=(38, 36, 56, 255))
         ty = y + besar * .42
         for k in a:
-            d.text((L / 2, ty), k, "#c3b6ee", h2, "ma")
+            d.text((x + lebar / 2, ty), k, "#c3b6ee", h2, "ma")
             ty += ta
         for k in b:
-            d.text((L / 2, ty), k, "#ffffff", h1, "ma")
+            d.text((x + lebar / 2, ty), k, "#ffffff", h1, "ma")
             ty += tb
     if dekor:
         kiri, atas = 195 * s, T - badan * 2 + 215 * s
@@ -694,7 +696,8 @@ class Pojok:
         dekor = EKSPRESI[self.gerak.nama].get("dekor", "")
         if self.gerak.mau_tidur:
             dekor = "ngantuk"
-        kunci = (self.balon[0], self.balon[1], dekor)
+        tampak = (max(0, self.area[0] - self.x), min(self.lebar, self.area[2] - self.x))
+        kunci = (self.balon[0], self.balon[1], dekor, tampak if self.balon[0] else None)
         if paksa or kunci != getattr(self, "kunci_lapis", None):
             self.kunci_lapis = kunci
             self.kanvas.pasang_lapis(gambar_lapis((self.lebar, self.tinggi), self.badan, *kunci))
