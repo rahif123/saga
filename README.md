@@ -34,11 +34,14 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | Klik badannya | Menulis ke Tsumii, atau memotong ucapannya |
 | Geser | Memindahkannya sepanjang tepi bawah layar |
 | Klik kanan, lalu **Dengarkan aku** | Mengobrol lewat suara |
+| Bilang atau tulis "lihat layarku" | Dia melihat jendela yang sedang terbuka, lalu mengomentari atau membantu |
 | Klik kanan | Jeda pantauan, ukuran, pindah sisi, tidurkan |
 
 Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.
 
 **Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Dia memiringkan kepala saat menangkap suaramu, dan telinganya ditutup selagi dia sendiri bicara. Mik selalu mati saat Tsumii baru dinyalakan.
+
+**Melihat hanya saat diminta.** Sehari-hari Tsumii cuma tahu nama program dan judul jendela. Kalau kamu menyuruhnya melihat layar, satu potret jendela terdepan dikirim ke Claude; jendela lain tidak ikut, gambarnya tidak disimpan ke disk, dan aplikasi yang dirahasiakan ditolak.
 
 Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
 

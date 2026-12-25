@@ -3,12 +3,13 @@ import random
 import tempfile
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import pojok, server, telinga
+from saga import pantau, pojok, server, telinga
 from saga.suara import Suara, kalimat_jadi
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
@@ -242,6 +243,29 @@ class Dwibahasa(unittest.TestCase):
             self.assertIn("kesal, malu", w)
 
 
+class MelihatLayar(unittest.TestCase):
+    def test_hanya_saat_diminta(self):
+        for ya in ("Tsumii, lihat layarku deh", "coba liat layar aku", "Liatin screen gue dong", "error di layarku ini kenapa?",
+                   "bisa bacain yang ada di layar?"):
+            self.assertTrue(pantau.minta_dilihat(ya), ya)
+        for tidak in ("jangan lihat layarku", "ga usah liat layar", "aku mau lihat film", "layar laptopku kotor", "makan apa ya"):
+            self.assertFalse(pantau.minta_dilihat(tidak), tidak)
+
+    def test_aplikasi_rahasia_tidak_dipotret(self):
+        with mock.patch.object(pantau, "_depan", return_value=(1, "chrome.exe", "KlikBCA - login")), \
+                mock.patch.object(pantau, "_isi_jendela") as grab:
+            gambar, alasan = pantau.potret(kata_tambahan=["klikbca"])
+        self.assertIsNone(gambar)
+        self.assertIn("dirahasiakan", alasan)
+        grab.assert_not_called()
+
+    def test_jendela_tsumii_sendiri_tidak_dipotret(self):
+        with mock.patch.object(pantau, "_depan", return_value=(1, "pythonw.exe", "Tsumii · tulis")), \
+                mock.patch.object(pantau, "_isi_jendela") as grab:
+            self.assertIsNone(pantau.potret(sabar=.1)[0])
+        grab.assert_not_called()
+
+
 class Telinga(unittest.TestCase):
     def dengar(self, pola, tulis=lambda ucapan: f"{len(ucapan)} potong"):
         """pola: daftar (keras, jumlah potongan). Kembalikan kabar yang keluar."""
@@ -402,7 +426,7 @@ class Giliran(unittest.IsolatedAsyncioTestCase):
         s = server.Tsumii(server.baca_setelan())
         masuk = []
 
-        async def lambat(pesan, bergumam=False):
+        async def lambat(pesan, bergumam=False, **_):
             masuk.append(pesan)
             await asyncio.sleep(9)
         s.bicara = lambat

@@ -85,7 +85,8 @@ class Tsumii:
                 continue
             if "teks" in d:
                 await self.siarkan({"jenis": "terdengar", "teks": d["teks"]})
-                self.mulai_bicara(f"Dia berkata (lewat mik, bisa salah dengar): {d['teks'][:1000]}", dari_pengguna=True)
+                self.mulai_bicara(f"Dia berkata (lewat mik, bisa salah dengar): {d['teks'][:1000]}", dari_pengguna=True,
+                                  lihat=pantau.minta_dilihat(d["teks"]))
             elif "bicara" in d:
                 self.didengar = d["bicara"]
                 await self.siarkan({"jenis": "telinga", "keadaan": "bicara" if d["bicara"] else "siap"})
@@ -130,7 +131,7 @@ class Tsumii:
                 "aktivitas": self.aktivitas.untuk_layar() if self.aktivitas else None,
                 "lama": int(self.pengamat.lama())}
 
-    async def bicara(self, pesan, bergumam=False):
+    async def bicara(self, pesan, bergumam=False, lihat=False):
         await self.siarkan({"jenis": "mikir", "pengguna": bergumam})
         pilihan = [g for g in self.suara.gumam.get(self.suara.sumber, ()) if g is not self.gumam_lalu]
         if bergumam and pilihan:
@@ -138,6 +139,12 @@ class Tsumii:
             ucapan, subtitle, mp3 = self.gumam_lalu
             await self.siarkan({"jenis": "gumam", "asli": ucapan, "kalimat": subtitle,
                                 "audio": base64.b64encode(mp3).decode()})
+        gambar = None
+        if lihat:
+            await self.siarkan({"jenis": "melihat"})
+            gambar, alasan = await asyncio.to_thread(pantau.potret, self.s["aplikasi_rahasia"], self.s["kata_rahasia"])
+            print(f"[lihat] {f'{len(gambar) // 1024} KB' if gambar else alasan}")
+            pesan += "\n(Potret jendelanya terlampir.)" if gambar else f"\n(Tidak ada potret: {alasan}. Katakan itu.)"
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), datetime.now().strftime("%H:%M"))
         self.nomor += 1
@@ -202,7 +209,8 @@ class Tsumii:
         pengirim = asyncio.create_task(kirim())
         try:
             mentah = []
-            await self.otak.pikir(f"{layar}\n{pesan}", lambda t: (mentah.append(t), olah(t)))
+            await self.otak.pikir(f"{layar}\n{pesan}", lambda t: (mentah.append(t), olah(t)),
+                                  **({"gambar": gambar} if gambar else {}))
             if mentah:
                 olah(mentah[-1], selesai=True)
             antre.put_nowait(None)
@@ -214,7 +222,7 @@ class Tsumii:
             for t in (pengirim, *semua):
                 t.cancel()
 
-    def mulai_bicara(self, pesan, dari_pengguna=False):
+    def mulai_bicara(self, pesan, dari_pengguna=False, lihat=False):
         """Pertanyaan pengguna memotong ucapan yang berjalan; celetukan mengalah."""
         if dari_pengguna:
             self.pengamat.catat_dijawab()
@@ -224,7 +232,7 @@ class Tsumii:
             self.tugas.cancel()
         elif self.didengar and not dari_pengguna:
             return
-        self.tugas = asyncio.create_task(self.bicara(pesan, bergumam=dari_pengguna))
+        self.tugas = asyncio.create_task(self.bicara(pesan, bergumam=dari_pengguna, lihat=lihat))
 
     def lihat(self):
         """Satu kedipan: perbarui aktivitas, kembalikan alasan berkomentar bila ada."""
@@ -285,7 +293,8 @@ async def ws_masuk(req):
             except (ValueError, AttributeError):
                 continue
             if jenis == "tanya" and str(d.get("teks", "")).strip():
-                saga.mulai_bicara(f"Dia berkata: {str(d['teks']).strip()[:1000]}", dari_pengguna=True)
+                teks = str(d["teks"]).strip()[:1000]
+                saga.mulai_bicara(f"Dia berkata: {teks}", dari_pengguna=True, lihat=pantau.minta_dilihat(teks))
             elif jenis == "subtitel":
                 await saga.tampilkan_subtitel(" ".join(str(d.get("teks", "")).split())[:300])
             elif jenis == "potong":

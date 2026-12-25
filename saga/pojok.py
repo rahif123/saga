@@ -535,6 +535,7 @@ class Pojok:
                       command=lambda: self.s.kirim(jenis="telinga", nyala=not self.mik))
         if self.mik_gagal:
             m.add_command(label="Mik lewat jendela Edge", command=lambda: self.s.kirim(jenis="panel"))
+        m.add_command(label="Lihat layarku", command=lambda: self.s.kirim(jenis="tanya", teks="Coba lihat layarku. Menurutmu gimana?"))
         m.add_separator()
         m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
         u = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
@@ -545,9 +546,12 @@ class Pojok:
             m.add_command(label=nama, command=lambda x=x: self.pindah(x))
         m.add_separator()
         m.add_command(label="Tidurkan Tsumii", command=self.tidurkan)
+        if not fokus_sendiri():
+            self.semula = U.GetForegroundWindow()
         U.SetForegroundWindow(self.hwnd)        # tanpa ini menunya tidak menutup saat kamu klik di tempat lain
         m.tk_popup(e.x_root, e.y_root)
         m.grab_release()
+        self.akar.after(30, self.kembalikan_fokus)
 
     def alih_pantau(self):
         self.memantau = not self.memantau
@@ -627,6 +631,8 @@ class Pojok:
             self.memantau = d.get("memantau", self.memantau)
         elif jenis == "terdengar":
             self.terdengar = d["teks"]
+        elif jenis == "melihat":
+            self.gerak.lakukan("tengok")
         elif jenis == "telinga":
             self.kabar_mik(d["keadaan"])
         elif jenis == "mikir":

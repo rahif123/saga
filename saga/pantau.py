@@ -5,7 +5,9 @@ tangkapan layar, ketikan, atau isi berkas. Judul disaring di sini, sebelum
 bagian lain (termasuk Claude) sempat melihatnya.
 """
 import ctypes
+import io
 import re
+import struct
 import random
 import time
 from collections import deque
@@ -110,8 +112,8 @@ def lama_diam():
     return ((sekarang - info.dwTime) & 0xFFFFFFFF) / 1000
 
 
-def jendela_aktif():
-    """(nama exe, judul mentah), atau None bila tidak ada jendela aktif."""
+def _depan():
+    """(pegangan jendela, nama exe, judul mentah), atau None bila tidak ada jendela aktif."""
     u = ctypes.windll.user32
     u.GetForegroundWindow.restype = wintypes.HWND
     u.GetWindowTextLengthW.argtypes = [wintypes.HWND]
@@ -129,7 +131,79 @@ def jendela_aktif():
         exe = psutil.Process(pid.value).name()
     except psutil.Error:
         exe = "tidak dikenal"
-    return exe, buf.value
+    return h, exe, buf.value
+
+
+def jendela_aktif():
+    """(nama exe, judul mentah), atau None bila tidak ada jendela aktif."""
+    depan = _depan()
+    return depan and depan[1:]
+
+
+MINTA_LIHAT = re.compile(
+    r"\b(?:lihat|liat|ngeliat|melihat|cek|baca|perhatiin|perhatikan|tengok)(?:in|kan|lah)?\b.{0,30}\b(?:layar|screen|monitor)|"
+    r"\bdi (?:layar|screen|monitor)(?:ku|mu|nya)?\b", re.I)
+JANGAN = re.compile(r"\b(?:jangan|gausah|(?:ga|gak|nggak|enggak|tidak|tak) (?:usah|perlu|boleh))\b", re.I)
+
+
+def minta_dilihat(teks):
+    """Apakah pengguna sedang menyuruh Tsumii melihat layarnya?"""
+    return bool(MINTA_LIHAT.search(teks)) and not JANGAN.search(teks)
+
+
+def _isi_jendela(h):
+    """Isi satu jendela, tanpa jendela lain yang menutupinya. ImageGrab menghasilkan gambar hitam untuk browser."""
+    from PIL import Image
+    u, g, P = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32"), ctypes.c_void_p
+    for f in (u.GetDC, g.CreateCompatibleDC, g.CreateCompatibleBitmap, g.SelectObject):
+        f.restype = P
+    r = wintypes.RECT()
+    if not u.GetClientRect(P(h), ctypes.byref(r)) or r.right < 2 or r.bottom < 2:
+        return None
+    layar = P(u.GetDC(None))
+    dc, bmp = P(g.CreateCompatibleDC(layar)), P(g.CreateCompatibleBitmap(layar, r.right, r.bottom))
+    lama = P(g.SelectObject(dc, bmp))
+    try:
+        if not u.PrintWindow(P(h), dc, 3):          # PW_CLIENTONLY | PW_RENDERFULLCONTENT
+            return None
+        g.SelectObject(dc, lama)
+        kepala = struct.pack("<IiiHHIIiiII", 40, r.right, -r.bottom, 1, 32, 0, 0, 0, 0, 0, 0)
+        isi = ctypes.create_string_buffer(r.right * r.bottom * 4)
+        if not g.GetDIBits(dc, bmp, 0, r.bottom, isi, ctypes.create_string_buffer(kepala, 44), 0):
+            return None
+        return Image.frombuffer("RGB", (r.right, r.bottom), isi, "raw", "BGRX", 0, 1).copy()
+    finally:
+        g.DeleteObject(bmp)
+        g.DeleteDC(dc)
+        u.ReleaseDC(None, layar)
+
+
+def potret(aplikasi_tambahan=(), kata_tambahan=(), sabar=1.5):
+    """Potret jendela terdepan saja: (jpeg, "") atau (None, alasannya). Gambarnya tidak pernah ditulis ke disk."""
+    try:        # ukuran asli, bukan ukuran yang diperkecil Windows
+        ctypes.windll.user32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    except AttributeError:
+        pass
+    batas = time.monotonic() + sabar
+    while (depan := _depan()) is None or depan[2].startswith("Tsumii ·"):
+        if time.monotonic() > batas:        # kotak tulis atau menunya belum menutup
+            return None, "tidak ada jendela lain yang terbuka"
+        time.sleep(.05)
+    rahasia = lambda d: saring(d[1], d[2], aplikasi_tambahan, kata_tambahan).rahasia
+    if rahasia(depan):
+        return None, "jendela ini termasuk yang dirahasiakan, jadi sengaja tidak dilihat"
+    gambar = _isi_jendela(depan[0])
+    if gambar is None:
+        return None, "jendelanya tidak bisa dipotret"
+    sesudah = _depan()          # judulnya bisa berganti tepat saat dipotret
+    if sesudah and sesudah[0] == depan[0] and rahasia(sesudah):
+        return None, "jendela ini termasuk yang dirahasiakan, jadi sengaja tidak dilihat"
+    if all(a == b for a, b in gambar.getextrema()):
+        return None, "jendelanya hanya terlihat kosong; aplikasi ini mungkin melarang dipotret"
+    gambar.thumbnail((1568, 1568))
+    wadah = io.BytesIO()
+    gambar.save(wadah, "JPEG", quality=85)
+    return wadah.getvalue(), ""
 
 
 # Bahan pembuka obrolan. Claude yang merangkai kalimatnya, sesuai watak dan isi obrolan sejauh ini.
