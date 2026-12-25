@@ -2,7 +2,7 @@
 
 Proses tersendiri, supaya memorinya kembali begitu mik dimatikan. Rekaman hanya ada di memori,
 dan dibuang setelah menjadi teks.
-  keluar (stdout): {"unduh": true} | {"siap": true} | {"bicara": true/false} | {"teks": "..."} | {"galat": "..."}
+  keluar (stdout): {"unduh": true} | {"siap": true} | {"bicara": true/false} | {"teks": "...", "lain": [tebakan lain]} | {"galat": "..."}
                    {"sela": true}   kamu bicara di tengah ucapannya | {"senyap": true}   miknya tidak mengirim suara apa pun
   masuk  (stdin) : {"bisu": true/false}   selama Tsumii bicara
 
@@ -12,6 +12,7 @@ selama dia bicara.
 """
 import collections
 import json
+import os
 import queue
 import re
 import sys
@@ -21,6 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MODEL = Path(__file__).resolve().parent.parent / ".model-telinga"
+BESAR, KECIL = "large-v3-turbo", "small"        # untuk kartu grafis NVIDIA, dan untuk prosesor
+TEBAKAN = 3
+# Gaya bahasa yang diharapkan. Sengaja tanpa kata yang khas: kata di sini cenderung ikut "terdengar".
+CONTOH = " {nama}, bentar ya. Kayaknya udah, tapi nggak tau deh. Gimana menurut kamu?"
 LAJU = 16000
 POTONG = 480                    # 30 milidetik
 AWAL = 10                       # potongan sebelum suara terdeteksi, supaya suku kata pertama tidak hilang
@@ -136,7 +141,7 @@ def kabari(**data):
 
 
 class Pendengar:
-    """Potongan suara masuk, kabar keluar. `tulis(daftar potongan)` mengubah ucapan menjadi teks."""
+    """Potongan suara masuk, kabar keluar. `tulis(daftar potongan)` mengubah ucapan menjadi beberapa tebakan teks, yang terbaik lebih dulu."""
 
     def __init__(self, tulis, kabari=kabari):
         self.tulis, self.kabari = tulis, kabari
@@ -179,7 +184,8 @@ class Pendengar:
         if hasil.exception():
             self.kabari(galat=str(hasil.exception())[:200])
         elif hasil.result():
-            self.kabari(teks=hasil.result())
+            teks, *lain = hasil.result()
+            self.kabari(teks=teks, lain=lain)
         self.kabari(bicara=False)
 
     def lupakan(self):
@@ -190,41 +196,72 @@ class Pendengar:
         self.menyela = False
 
 
+def kartu_grafis():
+    """Bisakah Whisper memakai kartu grafis? Perlu NVIDIA dan paket nvidia-cublas-cu12."""
+    try:
+        import ctranslate2
+        import nvidia.cublas
+        folder = Path(next(iter(nvidia.cublas.__path__))) / "bin"
+        os.add_dll_directory(str(folder))
+        os.environ["PATH"] = f"{folder};{os.environ['PATH']}"
+        return ctranslate2.get_cuda_device_count() > 0
+    except (ImportError, OSError, StopIteration):
+        return False
+
+
 def muat(model, nama):
-    """Muat pengenal suara; kembalikan fungsi potongan -> teks."""
+    """Muat pengenal suara; kembalikan fungsi potongan -> daftar tebakan."""
+    if model == "otomatis":
+        if kartu_grafis():
+            try:
+                return _muat(BESAR, nama, "cuda")
+            except Exception as e:      # driver lama, atau memori grafisnya sedang penuh oleh game
+                print(f"[telinga] kartu grafis tidak bisa dipakai: {type(e).__name__}: {e}", file=sys.stderr)
+        model = KECIL
+    return _muat(model, nama, "cuda" if model.startswith("large") and kartu_grafis() else "cpu")
+
+
+def _muat(model, nama, alat):
     import ctranslate2
     import numpy as np
     from faster_whisper import WhisperModel, download_model
     from faster_whisper.tokenizer import Tokenizer
     from faster_whisper.vad import get_speech_timestamps
 
-    folder = MODEL / model
+    folder, cepat = MODEL / model, alat == "cuda"
     if not (folder / "model.bin").exists():
-        kabari(unduh=True)
+        kabari(unduh=1600 if model == BESAR else 460)
         download_model(model, output_dir=str(folder))
-    otak = WhisperModel(str(folder), device="cpu", compute_type="int8", cpu_threads=4)
+    otak = WhisperModel(str(folder), device=alat, compute_type="int8_float16" if cepat else "int8", cpu_threads=4)
     kata = Tokenizer(otak.hf_tokenizer, True, task="transcribe", language="id")
-    contoh = kata.encode(f" {nama}, aku lagi ngoding nih. Nggak apa-apa, bentar ya.")       # gaya bahasa yang diharapkan
-    awalan = [kata.sot_prev, *contoh, *kata.sot_sequence, kata.no_timestamps]
+    awalan = [kata.sot_prev, *kata.encode(CONTOH.format(nama=nama)), *kata.sot_sequence, kata.no_timestamps]
+
+    def dengarkan(suara):
+        detik = len(suara) / LAJU
+        ciri = otak.feature_extractor(suara, padding=160)
+        # Whisper dilatih dengan jendela 30 detik, dan memendekkannya menambah salah dengar. Di prosesor jendela penuh
+        # terlalu lambat, jadi di sana dipendekkan sampai 5 detik sesudah ucapan.
+        lebar = 3000 if cepat else min(3000, int((detik + 5) * 50) * 2)
+        ciri = np.pad(ciri[:, :lebar], ((0, 0), (0, max(0, lebar - ciri.shape[1])))).astype("f4")
+        return otak.model.generate(
+            ctranslate2.StorageView.from_array(np.ascontiguousarray(ciri[None])), [awalan], beam_size=5 if cepat else 1,
+            num_hypotheses=TEBAKAN if cepat else 1, max_length=min(440, len(awalan) + 20 + int(detik * 9)),
+            return_scores=True, return_no_speech_prob=True)[0]
 
     def tulis(ucapan):
         suara = np.concatenate(ucapan)
         suara = suara * min(30., .5 / max(float(np.abs(suara).max()), 1e-6))       # mik laptop sering pelan
         if not get_speech_timestamps(suara):
-            return ""                                           # keras, tapi bukan suara orang
-        # transcribe() bawaan selalu mengolah 30 detik. Mengolah sepanjang ucapannya saja sekitar lima kali lebih
-        # cepat; sisipan hening 5 detik menjaga ketepatannya.
-        detik = len(suara) / LAJU
-        ciri = otak.feature_extractor(suara, padding=160)
-        lebar = min(3000, int((detik + 5) * 50) * 2)
-        ciri = np.pad(ciri[:, :lebar], ((0, 0), (0, max(0, lebar - ciri.shape[1])))).astype("f4")
-        r = otak.model.generate(ctranslate2.StorageView.from_array(np.ascontiguousarray(ciri[None])), [awalan], beam_size=1,
-                                max_length=min(440, len(awalan) + 20 + int(detik * 9)), return_scores=True, return_no_speech_prob=True)[0]
-        teks = tanpa_ulangan(kata.decode(r.sequences_ids[0]))
-        return teks if layak(teks, r.scores[0], r.no_speech_prob) else ""
+            return []                                           # keras, tapi bukan suara orang
+        r = dengarkan(suara)
+        teks = [tanpa_ulangan(kata.decode(x)) for x in r.sequences_ids]
+        if not layak(teks[0], r.scores[0], r.no_speech_prob):
+            return []
+        beda = {re.sub(r"\W+", " ", t).strip().lower(): t for t in reversed(teks) if t}       # tanda baca saja tidak dihitung beda
+        return [teks[0], *(t for t in reversed(beda.values()) if t != teks[0])]
 
     get_speech_timestamps(np.zeros(LAJU, "f4"))         # pemanasan, supaya ucapan pertama tidak lambat
-    otak.encode(np.zeros((80, 800), "f4"))
+    dengarkan(np.zeros(LAJU, "f4"))
     return tulis
 
 

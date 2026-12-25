@@ -56,7 +56,16 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 
 Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.
 
-**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru dinyalakan.
+**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu.
+
+| | Kata salah, kalimat santai | Kata salah, rekaman orang | Waktu |
+|---|---|---|---|
+| Prosesor: Whisper `small` (460 MB) | 35% | 37% | 0,4 detik |
+| Kartu grafis NVIDIA: `large-v3-turbo` (1,6 GB) | 13% | 12% | 0,3 detik |
+
+Diukur pada 40 kalimat santai bersuara buatan dan 24 rekaman orang dari [FLEURS](https://huggingface.co/datasets/google/fleurs), semuanya dibuat pelan, berderau, dan bergema seperti mik laptop. Untuk memakai kartu grafis, jalankan `.venv\Scripts\python -m pip install -r requirements-gpu.txt`; sisanya dipilih otomatis. Memori grafis hanya terpakai selama mik menyala. Tiga tebakan teratasnya diteruskan ke Claude, yang memilih maksud paling masuk akal dari bunyi, layar, dan isi obrolan.
+
+Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru dinyalakan.
 
 **Bisa disela tanpa mendengar dirinya sendiri.** Suara yang keluar dari speaker ikut direkam di memori, lalu dikurangkan dari suara mik dengan peredam gema WebRTC. Yang tersisa hanya suaramu. Supaya dia tidak berhenti gara-gara ketukan meja, sisanya harus cukup keras selama 0,3 detik dan dikenali sebagai ucapan. Dalam simulasi ruangan, dia berhenti sekitar 1,2 detik setelah disela, dan kata pertamamu bisa tidak tertangkap kalau dia sedang bicara keras. Atur lewat `bisa_disela`.
 

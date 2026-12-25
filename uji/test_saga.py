@@ -245,6 +245,10 @@ class Dwibahasa(unittest.TestCase):
         self.assertEqual(t[baris_jadi(t)[1]:][:6], "[malu]")
         self.assertEqual(baris_jadi("[senyum] Tanpa pemisah", True)[0], [("senyum", "Tanpa pemisah", "Tanpa pemisah")])
 
+    def test_koreksi_claude_tidak_diucapkan(self):
+        teks = "[malu] うん。 || Iya.\nOops, ada huruf latin di baris kedua. Versi yang benar:\n[kesal] もう。 || Iih, ups.\nOke, dengar ya.\n"
+        self.assertEqual([x[2] for x in baris_jadi(teks)[0]], ["Iya.", "Iih, ups.", "Oke, dengar ya."])
+
     def test_watak_kedua_bahasa(self):
         for b in ("id", "ja"):
             w = Otak(bahasa=b).watak
@@ -413,7 +417,7 @@ class MelihatLayar(unittest.TestCase):
 
 
 class Telinga(unittest.TestCase):
-    def dengar(self, pola, tulis=lambda ucapan: f"{len(ucapan)} potong"):
+    def dengar(self, pola, tulis=lambda ucapan: [f"{len(ucapan)} potong"]):
         """pola: daftar (keras, jumlah potongan). Kembalikan kabar yang keluar."""
         kabar = []
         p = telinga.Pendengar(tulis, lambda **d: kabar.append(d))
@@ -425,7 +429,7 @@ class Telinga(unittest.TestCase):
 
     def test_ucapan_pelan_terdengar_sekali(self):
         kabar = self.dengar([(.0003, 60), (.006, 40), (.0003, 40)])
-        self.assertEqual([list(k) for k in kabar], [["bicara"], ["teks"], ["bicara"]])
+        self.assertEqual([list(k) for k in kabar], [["bicara"], ["teks", "lain"], ["bicara"]])
 
     def test_ketukan_dan_ruangan_hening_diabaikan(self):
         self.assertEqual(self.dengar([(.0003, 60), (.05, 2), (.0003, 60)]), [])
@@ -926,7 +930,7 @@ class Disela(unittest.IsolatedAsyncioTestCase):
 
     def test_salah_dengar_membuatnya_lebih_hati_hati(self):
         kabar = []
-        d, p = telinga.Pendengar(lambda _: "", lambda **k: kabar.append(k)), telinga.Penyela()
+        d, p = telinga.Pendengar(lambda _: [], lambda **k: kabar.append(k)), telinga.Penyela()
         d.salah = p.salah
         d.sela([0] * 12)
         for _ in range(telinga.HENING + 1):
@@ -945,13 +949,26 @@ class Disela(unittest.IsolatedAsyncioTestCase):
 
         class Proses:
             async def _isi():
-                for d in ({"sela": True}, {"bicara": True}, {"teks": "tunggu dulu"}, {"bicara": False}, {"teks": "oke"}):
+                for d in ({"sela": True}, {"bicara": True}, {"teks": "tunggu dulu"}, {"bicara": False}, {"teks": "oke", "lain": ["okey", "oh ke"]}):
                     yield json.dumps(d).encode()
             stdout = _isi()
         await s._simak(Proses)
         self.assertEqual(kabar[0], "diam")
         self.assertIn("menyela ucapanmu", pesan[0])
         self.assertNotIn("menyela", pesan[1])
+        self.assertNotIn("Tebakan lain", pesan[0])
+        self.assertIn("(Tebakan lain pengenal suaranya: okey / oh ke)", pesan[1])
+
+    def test_tanpa_kartu_grafis_kembali_ke_model_kecil(self):
+        dipakai = []
+        for ada, rusak in ((False, False), (True, False), (True, True)):
+            def muat(model, nama, alat):
+                dipakai.append((model, alat))
+                if rusak and alat == "cuda":
+                    raise RuntimeError("CUDA out of memory")
+            with mock.patch.object(telinga, "kartu_grafis", return_value=ada), mock.patch.object(telinga, "_muat", muat), mock.patch("sys.stderr"):
+                telinga.muat("otomatis", "Tsumii")
+        self.assertEqual(dipakai, [("small", "cpu"), ("large-v3-turbo", "cuda"), ("large-v3-turbo", "cuda"), ("small", "cpu")])
 
 
 class Tersentuh(unittest.IsolatedAsyncioTestCase):

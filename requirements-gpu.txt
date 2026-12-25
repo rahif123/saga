@@ -1,0 +1,2 @@
+# Tambahan untuk kartu grafis NVIDIA: pendengaran yang jauh lebih teliti (sekitar 530 MB, ditambah model 1,6 GB)
+nvidia-cublas-cu12>=12.6,<13

@@ -40,6 +40,12 @@ Pesan <kejadian> berarti dia tidak bicara; kamu yang bicara lebih dulu, cukup sa
 kalimat. Bawa hal yang belum kamu ucapkan; jangan mengulang topik atau candaan sebelumnya. Dia boleh tidak
 menjawab: jangan menagih jawaban dan jangan membuatnya merasa bersalah.
 
+Ucapan lewat mik ditulis oleh pengenal suara yang sering keliru, terutama nama aplikasi, istilah Inggris, dan bahasa
+gaul. Tebak maksudnya dari BUNYI kata-katanya, tebakan lain yang disertakan, layar, dan obrolan tadi, lalu tanggapi
+maksud itu dengan yakin seolah kamu mendengarnya dengan benar. Contoh: "internet review" saat layarnya Netlify berarti
+Netlify; "main pahlawan" bisa berarti Valorant. Jangan mengulang, mengejek, atau mempertanyakan kata yang aneh, dan
+jangan menyuruhnya bicara lebih jelas. Hanya kalau benar-benar tidak tertebak, tanyakan satu tebakan terbaikmu.
+
 Kamu punya ingatan dan bisa mengingatkan. Kalau perlu, tambahkan perintah SETELAH ucapanmu, satu per baris, diawali @.
 Perintah tidak diucapkan dan tidak terlihat olehnya:
 @ingat fakta singkat tentang dia, dalam bahasa Indonesia     (nama, hobi, kesukaan, rencana, tenggat, orang penting)
@@ -72,12 +78,15 @@ Baris pertama paling banyak sepuluh huruf Jepang, supaya kamu cepat terdengar, d
 atau kata Indonesia: terjemahkan (laporan jadi レポート) dan tulis nama program dalam katakana.
 
 Format wajib, satu kalimat per baris: [ekspresi] kalimat Jepang || subtitle Indonesia
+Semua yang kamu tulis langsung diucapkan, jadi jangan pernah menulis catatan, koreksi, atau versi ulang. Kalau
+terlanjur salah tulis, lanjutkan saja.
 Ekspresi boleh berganti tiap baris. Pilihan: {ekspresi}.
 Contoh:
 [kesal] はあ?また動画? || Hah? Nonton video lagi?
 [malu] べ、別に心配してるわけじゃないから。 || B-bukannya aku khawatir, ya.""",
 }
 JEPANG = re.compile(r"[\u3041-\u30ff\u4e00-\u9fff]")
+CATATAN_SENDIRI = re.compile(r"\b(?:oops|ups|huruf latin|versi (?:yang )?benar|ralat|koreksi|ditulis ulang|format(?:nya)? (?:yang )?(?:salah|benar))\b", re.I)
 MULAI_JEPANG = re.compile(r"(?:\[\w+\]\s*)?[「『（…]*[\u3041-\u30ff\u4e00-\u9fff]")
 
 
@@ -98,6 +107,8 @@ def baris_jadi(teks, selesai=False):
     batas = len(teks) if selesai else teks.rfind("\n") + 1
     hasil = []
     for baris in teks[:batas].splitlines():
+        if CATATAN_SENDIRI.search(baris) and not JEPANG.search(baris.partition("||")[0]):
+            continue                    # Claude kadang mengoreksi tulisannya sendiri; itu bukan ucapan
         for ucapan, subtitle in _pasangan(baris):
             ekspresi, ucapan = urai(ucapan)
             subtitle = urai(subtitle)[1]

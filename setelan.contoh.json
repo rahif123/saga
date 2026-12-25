@@ -1,7 +1,7 @@
 {
   "nama_karakter": "Tsumii",
   "tampilan": "pojok",
-  "model_telinga": "small",
+  "model_telinga": "otomatis",
   "pintasan_mik": "ctrl+alt+t",
   "nama_pengguna": "",
   "model": "claude-haiku-5-5",

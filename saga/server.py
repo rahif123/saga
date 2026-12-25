@@ -100,7 +100,8 @@ class Tsumii:
             if "teks" in d:
                 await self.siarkan({"jenis": "terdengar", "teks": d["teks"]})
                 sela, self.disela = "menyela ucapanmu, " if self.disela else "", False
-                self.mulai_bicara(f"Dia berkata ({sela}lewat mik, bisa salah dengar): {d['teks'][:1000]}", dari_pengguna=True,
+                self.mulai_bicara(f"Dia berkata ({sela}lewat mik, bisa salah dengar): {d['teks'][:1000]}"
+                                  + (f"\n(Tebakan lain pengenal suaranya: {' / '.join(d['lain'])[:600]})" if d.get("lain") else ""), dari_pengguna=True,
                                   lihat=pantau.minta_dilihat(d["teks"]))
             elif "sela" in d:
                 self.disela = True
@@ -111,7 +112,7 @@ class Tsumii:
                 self.didengar = d["bicara"]
                 await self.siarkan({"jenis": "telinga", "keadaan": "bicara" if d["bicara"] else "siap"})
             elif "siap" in d or "unduh" in d:
-                await self.siarkan({"jenis": "telinga", "keadaan": "siap" if "siap" in d else "mengunduh"})
+                await self.siarkan({"jenis": "telinga", "keadaan": "siap" if "siap" in d else "mengunduh", "mb": d.get("unduh")})
             elif "galat" in d:
                 print(f"[telinga] {d['galat']}")
                 await self.siarkan({"jenis": "telinga", "keadaan": "galat"})

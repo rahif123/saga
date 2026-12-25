@@ -839,7 +839,7 @@ class Pojok:
         elif jenis == "melihat":
             self.gerak.lakukan("tengok")
         elif jenis == "telinga":
-            self.kabar_mik(d["keadaan"])
+            self.kabar_mik(d["keadaan"], d.get("mb"))
         elif jenis == "mikir":
             if d.get("pengguna"):
                 self.henti()
@@ -855,12 +855,12 @@ class Pojok:
             self.gerak.ekspresi("khawatir")
             self.balon, self.balon_sampai = (d.get("teks", ""), "", "khawatir"), time.perf_counter() + 6
 
-    def kabar_mik(self, keadaan):
+    def kabar_mik(self, keadaan, mb=None):
         if keadaan == "senyap":
             if not self.kini:
                 self.balon, self.balon_sampai = ("Dari tadi nggak kedengeran apa-apa. Mikmu mati kali? Coba cek tombol mik di keyboard.", "", self.gerak.nama), time.perf_counter() + 9
             return
-        pesan = {"menyiapkan": "Bentar, aku siapin telinga dulu.", "mengunduh": "Aku lagi ngunduh pendengaran, sekitar 460 MB. Sekali ini aja.",
+        pesan = {"menyiapkan": "Bentar, aku siapin telinga dulu.", "mengunduh": f"Aku lagi ngunduh pendengaran, sekitar {mb or 460} MB. Sekali ini aja.",
                  "galat": "Mik-nya nggak bisa kupakai. Coba cek izin mik di Windows."}.get(keadaan)
         if keadaan == "siap" and self.mik in ("menyiapkan", "mengunduh"):
             pesan = "Oke, aku dengerin. Ngomong aja."
