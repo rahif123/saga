@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Saga · teman ketus di laptopmu</title>
+<meta name="description" content="Teman virtual yang tahu kamu sedang membuka apa, lalu mengomentarinya dengan ketus tapi perhatian.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><circle cx='16' cy='16' r='13' fill='%23c8372d'/><circle cx='12' cy='11' r='3' fill='%23fff'/></svg>">
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+<header>
+  <div class="lihat">
+    <span class="lampu" id="lampu"></span>
+    <p id="layar" aria-live="off">Menghubungkan…</p>
+  </div>
+  <div class="alat">
+    <button id="pantau" type="button" aria-pressed="true">Jeda pantauan</button>
+    <button id="tempel" type="button" hidden>Tempel di layar</button>
+  </div>
+</header>
+
+<main id="rumah">
+  <div id="panggung">
+    <div class="jendela" id="jendela"></div>
+    <div id="saga"></div>
+    <p id="ucapan" role="status" hidden></p>
+  </div>
+</main>
+
+<section class="demo" id="demo" hidden aria-label="Demo">
+  <p>Ini versi demo: dialognya sudah ditulis dan layarmu tidak dipantau. Pilih kegiatan pura-pura:</p>
+  <div id="pilihan"></div>
+</section>
+
+<form id="kirim">
+  <button id="mik" type="button" aria-pressed="false">Bicara</button>
+  <label class="terus"><input type="checkbox" id="terus"> Dengar terus</label>
+  <label class="tulis"><span>Tulis ke Saga</span><input id="teks" maxlength="1000" autocomplete="off"></label>
+  <button type="submit">Kirim</button>
+</form>
+
+<dialog id="mulai">
+  <h1>Saga</h1>
+  <p id="sapa">Dia tinggal di laptopmu, tahu kamu sedang membuka apa, dan punya pendapat soal itu.</p>
+  <ul id="privasi">
+    <li>Yang dibaca: nama program, judul jendela, dan lama diam. Isi layar dan ketikan tidak pernah.</li>
+    <li>Judul yang lolos saringan dikirim ke Claude saat Saga bicara. Teks jawabannya dikirim ke layanan suara Microsoft.</li>
+    <li>Kalau kamu memakai mik, suaramu diproses layanan pembuat browser.</li>
+    <li>Saga tidak menyimpan catatan aktivitas, dan pantauan bisa dijeda kapan saja.</li>
+  </ul>
+  <button id="bangun" type="button">Bangunkan Saga</button>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

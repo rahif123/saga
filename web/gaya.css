@@ -1,0 +1,66 @@
+:root {
+  --dinding: #cfdfd2; --lantai: #b7ccbb; --tinta: #17302f; --redup: #45605c;
+  --kertas: #fbf3e4; --saga: #b92f26; --garis: #17302f33;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--tinta);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto auto; background: var(--dinding); }
+p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button { min-height: 44px; padding: 0 18px; border: 1px solid var(--garis); border-radius: 8px; background: var(--kertas); font-weight: 600; cursor: pointer; }
+button:hover { background: #fff; }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--saga); outline-offset: 2px; }
+
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 24px; padding: 16px 24px; }
+.lihat { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1 1 280px; }
+#layar { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lampu { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #7d918c; }
+.lampu.nyala { background: var(--saga); }
+.alat { display: flex; gap: 8px; }
+
+main { display: grid; min-height: 380px; }
+#panggung { position: relative; overflow: hidden; display: grid; justify-items: center; align-items: end; min-height: 0; height: 100%; background: var(--dinding); }
+.jendela { position: absolute; left: 50%; top: 4%; height: 84%; aspect-ratio: 1; translate: -50% 0; border-radius: 50%; border: 10px solid var(--kertas); background: linear-gradient(#8ec5d6, #dcebdc); }
+.jendela[data-waktu=pagi] { background: linear-gradient(#9cc7d8, #f6d9a8); }
+.jendela[data-waktu=sore] { background: linear-gradient(#d9785a, #f3c777); }
+.jendela[data-waktu=malam] { background: radial-gradient(circle at 78% 24%, #f6e7bd 0 5%, transparent 5.6%), linear-gradient(#1b3350, #48637c); }
+#saga { position: absolute; inset: 0; display: grid; justify-items: center; }
+#saga svg { height: 100%; width: 100%; min-height: 0; display: block; }
+#ucapan { position: absolute; bottom: 20px; max-width: min(640px, calc(100% - 32px)); padding: 14px 20px; border-radius: 10px; background: var(--tinta); color: #fffaf0; font-size: 1.2rem; line-height: 1.45; text-wrap: pretty; }
+#ucapan.mikir { color: #b9cfca; }
+#ucapan.galat { background: #7f1d18; }
+
+form { display: flex; align-items: end; gap: 12px; padding: 16px 24px 20px; background: var(--lantai); }
+#mik { background: var(--saga); color: #fff; min-width: 128px; }
+#mik:hover { background: #9d251d; }
+#mik[aria-pressed=true] { background: var(--tinta); }
+.terus { display: flex; align-items: center; gap: 8px; min-height: 44px; white-space: nowrap; }
+.terus input { width: 20px; height: 20px; accent-color: var(--saga); }
+.tulis { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.tulis span { font-size: .85rem; color: var(--tinta); }
+.tulis input { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid #17302f88; border-radius: 8px; background: #fff; }
+
+.demo { padding: 14px 24px; background: var(--lantai); display: grid; gap: 10px; }
+#pilihan { display: flex; flex-wrap: wrap; gap: 8px; }
+
+dialog { max-width: 520px; width: calc(100% - 32px); padding: 32px; border: 0; border-radius: 14px; background: var(--kertas); color: inherit; }
+dialog::backdrop { background: #17302fb3; }
+dialog h1 { margin: 0 0 8px; font-size: 2.5rem; line-height: 1; color: var(--saga); }
+dialog ul { padding-left: 20px; margin: 20px 0 24px; line-height: 1.5; color: var(--redup); }
+dialog li + li { margin-top: 8px; }
+dialog button { background: var(--saga); color: #fff; width: 100%; }
+dialog button:hover { background: #9d251d; }
+
+body.mini { display: block; height: 100dvh; min-height: 0; }
+body.mini #ucapan { font-size: .95rem; padding: 10px 14px; bottom: 10px; }
+
+@media (max-width: 640px) {
+  header { padding: 12px 16px; }
+  form { flex-wrap: wrap; padding: 12px 16px 16px; }
+  .tulis { order: 1; flex-basis: 60%; }
+  form [type=submit] { order: 2; }
+  .jendela { height: auto; width: 88%; top: 12%; }
+  #ucapan { font-size: 1.05rem; }
+}
