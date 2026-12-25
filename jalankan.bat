@@ -5,7 +5,7 @@ if not exist .venv\Scripts\python.exe (
   py -3 -m venv .venv || goto gagal
   .venv\Scripts\python -m pip install -q -r requirements.txt || goto gagal
 )
-start "" /b cmd /c "timeout /t 2 /nobreak >nul & start http://127.0.0.1:8765"
+start "" /b cmd /c "timeout /t 2 /nobreak >nul & start msedge http://127.0.0.1:8765"
 .venv\Scripts\python -m saga.server
 goto :eof
 :gagal

@@ -25,7 +25,7 @@ suara / tulisanmu ────────────────────�
 
 Butuh Windows, Python 3.12 ke atas, Chrome atau Edge, dan [Claude Code](https://claude.com/claude-code) yang sudah login.
 
-Klik dua kali `jalankan.bat`. Tombol **Tempel di layar** memindahkan Saga ke jendela kecil yang selalu di atas.
+Klik dua kali `jalankan.bat`; Saga terbuka di Edge (Firefox tidak mendukung mik dan jendela kecilnya). Tombol **Tempel di layar** memindahkan Saga ke jendela kecil yang selalu di atas.
 
 Untuk mengatur nama panggilan, suara, jeda, atau daftar rahasia, salin `setelan.contoh.json` menjadi `setelan.json`.
 
