@@ -13,6 +13,7 @@ import miniaudio
 import numpy as np
 from PIL import Image, ImageDraw
 
+from saga import chibi
 from saga.mesin import Aivis
 from saga.pojok import AKAR, BIDANG, EKSPRESI, LAJU, Gerak, Kanvas, _bungkus, _huruf, gambar_lapis, jepit
 
@@ -21,24 +22,35 @@ BADAN = 390
 KL, KT = int(BADAN * BIDANG[2] / BIDANG[3]), int(BADAN * 1.3)
 X = L - KL + 26
 
-# (adegan, "kamu", ucapan) | (adegan, ekspresi, Jepang, subtitle) | (adegan, "catat", teks) | (adegan, "jeda", detik)
+LANTAI, KECIL = T - 46, 235                 # tepi atas taskbar; tinggi badan chibi
+CL, CT = 440, KECIL + 170
+
+# Bagian pertama, badan ukuran penuh. (adegan, "kamu", ucapan) | (adegan, ekspresi, Jepang, subtitle) | (adegan, "jeda", detik)
 NASKAH = [
-    ("kode", "jeda", 2.6),
-    ("video", "jeda", 1.6),
+    ("kode", "jeda", 1.8),
+    ("video", "jeda", 1.3),
     ("video", "kesal", "はあ？また動画？コードはどうしたのよ。", "Hah? Nonton video lagi? Kodemu gimana?"),
     ("video", "malu", "べ、別に心配してるわけじゃないから。", "B-bukannya aku khawatir, ya."),
-    ("galat", "jeda", 1.0),
+    ("galat", "jeda", .7),
     ("galat", "kamu", "Tsumii, lihat layarku deh. Ini kenapa error?"),
     ("galat", "netral", "ゼロで割ってるじゃない、これ。", "Kamu membagi dengan nol, tuh."),
     ("galat", "senyum", "空のリストかどうか、先に確認しなさい。", "Cek dulu listnya kosong atau nggak."),
-    ("beres", "kamu", "Makasih! Oh iya, ingetin aku makan jam 7 malam."),
-    ("beres", "malu", "はいはい、七時ね。", "Iya, iya. Jam tujuh, kan."),
-    ("beres", "catat", "Pengingat: makan malam, pukul 19.00"),
-    ("malam", "jeda", .9),
-    ("malam", "kesal", "七時よ！ご飯、食べなさい！", "Udah jam tujuh! Makan, sana!"),
-    ("malam", "jeda", .5),
-    ("tutup", "senyum", "ま、また明日ね。", "S-sampai besok, ya."),
-    ("tutup", "jeda", 1.6),
+    ("beres", "menu", 2.0),
+]
+# Bagian kedua, chibi. (adegan, tingkah, detik paling sedikit, ekspresi, Jepang, subtitle)
+NASKAH_CHIBI = [
+    ("beres", "jatuh", 1.1, "netral", "", ""),
+    ("beres", "diam", 0, "kaget", "えっ、ちっちゃくなってる！？", "Eh, kok aku jadi kecil!?"),
+    ("beres", "jalan", 1.7, "netral", "", ""),
+    ("beres", "lari", 1.7, "netral", "", ""),
+    ("beres", "didekati", .8, "netral", "", ""),
+    ("beres", "diangkat", 2.6, "kaget", "ちょ、ちょっと！下ろしてよ！", "T-tunggu! Turunin aku!"),
+    ("beres", "dilepas", 1.0, "kesal", "", ""),
+    ("beres", "menghentak", 0, "kesal", "もう、ばか！", "Dasar, bodoh!"),
+    ("malam", "duduk", 1.6, "senyum", "", ""),
+    ("malam", "tidur", 2.4, "netral", "", ""),
+    ("tutup", "pamit", 0, "malu", "ま、また明日ね。", "S-sampai besok, ya."),
+    ("tutup", "pamit", 1.6, "senyum", "", ""),
 ]
 JAM = {"kode": "16.02", "video": "16.10", "galat": "16.31", "beres": "16.33", "malam": "19.00", "tutup": "19.00"}
 KODE = ["def rata_rata(nilai):", "    return sum(nilai) / len(nilai)", "", "data = []", "print(rata_rata(data))"]
@@ -53,7 +65,7 @@ def layar(adegan):
         d.rectangle((0, 0, L, T), fill="#262438")
         d.text((90, 210), "Tsumii", "#ffffff", _huruf(92, "seguisb.ttf"))
         d.text((94, 330), "Teman virtual yang tinggal di pojok layar.", "#c3b6ee", _huruf(28, "segoeui.ttf"))
-        for i, k in enumerate(("Python, OpenGL, Whisper lokal, Claude", "Suara: AivisSpeech 花音", "Ilustrasi: dibuat dengan ChatGPT", "Layar dan dialog di video ini ditulis untuk demo")):
+        for i, k in enumerate(("Python, OpenGL, Whisper lokal, Claude", "Suara: AivisSpeech 花音", "Chibi digambar lewat kode, ilustrasi besarnya dibuat dengan ChatGPT", "Layar dan dialog di video ini ditulis untuk demo")):
             d.text((94, 420 + i * 32), k, "#a9a6bd", _huruf(19, "YuGothM.ttc", "meiryo.ttc"))
         return im
     d.rounded_rectangle((50, 40, 1010, 640), 10, fill="#ffffff" if adegan == "video" else "#1f2130")
@@ -103,84 +115,174 @@ async def suara():
     mesin, hasil = Aivis("花音"), {}
     if not await mesin.nyalakan():
         raise SystemExit("AivisSpeech belum terpasang")
-    for b in NASKAH:
-        if len(b) == 4:
-            wav = await mesin.ucapkan(b[2], b[1])
-            hasil[b[2]] = np.array(miniaudio.decode(wav, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=LAJU).samples, "f4") / 32768
+    for ekspresi, teks in [(b[1], b[2]) for b in NASKAH if len(b) == 4] + [(b[3], b[4]) for b in NASKAH_CHIBI if b[4]]:
+        if teks not in hasil:
+            wav = await mesin.ucapkan(teks, ekspresi)
+            hasil[teks] = np.array(miniaudio.decode(wav, output_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=LAJU).samples, "f4") / 32768
     await mesin.tutup()
     return hasil
 
 
-def utama():
-    rekaman = asyncio.run(suara())
-    tujuan = AKAR / "media/tsumii.mp4"
-    wadah = av.open(str(tujuan), "w", options={"movflags": "faststart"})
-    gambar = wadah.add_stream("libx264", rate=FPS)
-    gambar.width, gambar.height, gambar.pix_fmt = L, T, "yuv420p"
-    gambar.options = {"crf": "21", "preset": "veryfast"}
-    bunyi = wadah.add_stream("aac", rate=LAJU, layout="mono")
-    kanvas, isi = Kanvas(KL, KT, BADAN), bytearray(KL * KT * 4)
-    g = Gerak(random.Random(4))
-    g.berikut = 1e9
-    potongan, tetikus, n = [], [640., 400.], 0
-    arah = {"kode": (420, 230), "video": (400, 280), "galat": (330, 540), "beres": (380, 200), "malam": (380, 200), "tutup": (500, 330)}
-    for b in NASKAH:
-        adegan, jenis = b[0], b[1]
-        dasar = layar(adegan)
-        audio = rekaman[b[2]] if len(b) == 4 else np.zeros(0, "f4")
-        lama = b[2] if jenis == "jeda" else 2.7 if jenis == "kamu" else 1.9 if jenis == "catat" else len(audio) / LAJU + .4
-        teks, asli = (b[3], b[2]) if len(b) == 4 else (b[2], "") if jenis == "catat" else ("", "")
-        if jenis == "kamu":
-            dasar = ucapan_kamu(dasar, b[2])
-            g.lakukan("miring")
-        if len(b) == 4:
-            g.ekspresi(jenis, True)
-        elif jenis != "catat":
-            g.ekspresi("netral")
-        g.sibuk = bool(teks)
-        kanvas.pasang_lapis(gambar_lapis((KL, KT), BADAN, teks, asli, EKSPRESI[g.nama].get("dekor", ""), (0, L - X)))
-        latar = np.asarray(dasar, "f4")
+def menu(im, maju):
+    """Menu klik kanan; pilihan "Jadi chibi" disorot sesaat sebelum ditekan."""
+    d, huruf = ImageDraw.Draw(im), _huruf(17, "segoeui.ttf")
+    pilihan = ("Tulis ke Tsumii", "Dengarkan aku (mik)", "Lihat layarku", "Temani fokus 25 menit", "Jadi chibi", "Tidurkan Tsumii")
+    x, y = 690, 330
+    d.rectangle((x, y, x + 260, y + 34 * len(pilihan) + 12), fill="#f6f6f8", outline="#a9acb5")
+    for i, k in enumerate(pilihan):
+        if i == 4 and maju > .5:
+            d.rectangle((x + 4, y + 6 + i * 34, x + 256, y + 38 + i * 34), fill="#d8cdf7")
+        d.text((x + 22, y + 10 + i * 34), k, "#22242c", huruf)
+
+
+class Rekaman:
+    def __init__(self, tujuan):
+        self.wadah = av.open(str(tujuan), "w", options={"movflags": "faststart"})
+        self.v = self.wadah.add_stream("libx264", rate=FPS)
+        self.v.width, self.v.height, self.v.pix_fmt = L, T, "yuv420p"
+        self.v.options = {"crf": "21", "preset": "veryfast"}
+        self.a = self.wadah.add_stream("aac", rate=LAJU, layout="mono")
+        self.potongan, self.tetikus, self.n = [], [640., 400.], 0
+
+    def suara(self, audio, lama):
+        """Senyap sepanjang adegan dengan ucapan di awalnya; hasilnya dibagi per bingkai."""
         bingkai = round(lama * FPS)
         diam = np.zeros(bingkai * LAJU // FPS, "f4")
         diam[:len(audio)] = audio[:len(diam)]
-        potongan.append(diam)
-        for i in range(bingkai):
-            for s in (0, 1):
-                tetikus[s] += (arah[adegan][s] + 14 * math.sin(n * .05 + s) - tetikus[s]) * .07
-            g.pandang = (jepit((tetikus[0] - X - KL * .47) / (L * .3), -1, 1), jepit((tetikus[1] - T + 46 + BADAN * .43) / (T * .4), -1, 1))
-            jendela = diam[i * LAJU // FPS:(i + 1) * LAJU // FPS]
-            tuju = jepit((float(np.sqrt((jendela ** 2).mean())) - .012) * 5.5, 0, 1)
-            g.mulut += (tuju - g.mulut) * (.6 if tuju > g.mulut else .35)
+        self.potongan.append(diam)
+        return [diam[i * LAJU // FPS:(i + 1) * LAJU // FPS] for i in range(bingkai)]
+
+    def gerakkan(self, x, y, cepat=.07):
+        for s, tuju in ((0, x), (1, y)):
+            self.tetikus[s] += (tuju + 14 * math.sin(self.n * .05 + s) * (cepat < .1) - self.tetikus[s]) * cepat
+
+    def simpan(self, latar, isi, lebar, tinggi, x, y, kursor=True, lapisan=None):
+        hasil, badan = latar.copy(), np.frombuffer(isi, "u1").reshape(tinggi, lebar, 4)[::-1].astype("f4")
+        a, b, c, d = max(0, x), max(0, y), min(L, x + lebar), min(T, y + tinggi)
+        potong = badan[b - y:d - y, a - x:c - x]
+        daerah = hasil[b:d, a:c]
+        daerah *= 1 - potong[..., 3:] / 255
+        daerah += potong[..., 2::-1]
+        im = Image.fromarray(hasil.clip(0, 255).astype("u1"))
+        if lapisan:
+            lapisan(im)
+        if kursor:
+            mx, my = self.tetikus
+            ImageDraw.Draw(im).polygon([(mx, my), (mx, my + 22), (mx + 6, my + 17), (mx + 15, my + 16)], fill="#ffffff", outline="#111111")
+        self.wadah.mux(self.v.encode(av.VideoFrame.from_image(im)))
+        self.n += 1
+        return im
+
+    def tutup(self):
+        self.wadah.mux(self.v.encode())
+        semua = (np.concatenate(self.potongan) * 32000).clip(-32767, 32767).astype("<i2")
+        f = av.AudioFrame.from_ndarray(semua[None], format="s16", layout="mono")
+        f.sample_rate = LAJU
+        self.wadah.mux(self.a.encode(f))
+        self.wadah.mux(self.a.encode())
+        self.wadah.close()
+
+
+def buka_mulut(g, jendela):
+    tuju = jepit((float(np.sqrt((jendela ** 2).mean())) - .012) * 5.5, 0, 1)
+    g.mulut += (tuju - g.mulut) * (.6 if tuju > g.mulut else .35)
+
+
+def bagian_besar(r, rekaman):
+    kanvas, isi = Kanvas(KL, KT, BADAN), bytearray(KL * KT * 4)
+    g = Gerak(random.Random(4))
+    g.berikut = 1e9
+    arah = {"kode": (420, 230), "video": (400, 280), "galat": (330, 540), "beres": (380, 200)}
+    for b in NASKAH:
+        adegan, jenis, ucap = b[0], b[1], len(b) == 4
+        dasar = layar(adegan)
+        audio = rekaman[b[2]] if ucap else np.zeros(0, "f4")
+        lama = 2.5 if jenis == "kamu" else len(audio) / LAJU + .35 if ucap else b[2]
+        teks, asli = (b[3], b[2]) if ucap else ("", "")
+        if jenis == "kamu":
+            dasar = ucapan_kamu(dasar, b[2])
+            g.lakukan("miring")
+        g.ekspresi(jenis if ucap else "netral", ucap)
+        g.sibuk = bool(teks)
+        kanvas.pasang_lapis(gambar_lapis((KL, KT), BADAN, teks, asli, EKSPRESI[g.nama].get("dekor", ""), (0, L - X)))
+        latar, bagian = np.asarray(dasar, "f4"), r.suara(audio, lama)
+        for i, jendela in enumerate(bagian):
+            maju = i / len(bagian)
+            if jenis == "menu":
+                r.gerakkan(*((980, 480) if maju < .3 else (745, 478)), .16)
+                g.pergi = maju > .8
+            else:
+                r.gerakkan(*arah[adegan])
+            g.pandang = (jepit((r.tetikus[0] - X - KL * .47) / (L * .3), -1, 1), jepit((r.tetikus[1] - LANTAI + BADAN * .43) / (T * .4), -1, 1))
+            buka_mulut(g, jendela)
             kanvas.gambar(g.langkah(1 / FPS), isi)
-            badan = np.frombuffer(isi, "u1").reshape(KT, KL, 4)[::-1].astype("f4")
-            hasil = latar.copy()
-            y = T - 46 - KT if adegan != "tutup" else T - KT
-            lebar = min(KL, L - X)
-            daerah = hasil[y:y + KT, X:X + lebar]
-            daerah *= 1 - badan[:, :lebar, 3:] / 255
-            daerah += badan[:, :lebar, 2::-1]
-            im = Image.fromarray(hasil.clip(0, 255).astype("u1"))
-            if adegan != "tutup":
-                mx, my = tetikus
-                ImageDraw.Draw(im).polygon([(mx, my), (mx, my + 22), (mx + 6, my + 17), (mx + 15, my + 16)], fill="#ffffff", outline="#111111")
-            wadah.mux(gambar.encode(av.VideoFrame.from_image(im)))
-            if n == 0 or (teks and i == bingkai // 2):
+            im = r.simpan(latar, isi, KL, KT, X, LANTAI - KT, lapisan=(lambda im: menu(im, maju)) if jenis == "menu" and .3 < maju < .8 else None)
+            if (teks or jenis == "menu") and i == int(len(bagian) * .7):
                 contoh.append(im)
-            n += 1
-    wadah.mux(gambar.encode())
-    semua = (np.concatenate(potongan) * 32000).clip(-32767, 32767).astype("<i2")
-    f = av.AudioFrame.from_ndarray(semua[None], format="s16", layout="mono")
-    f.sample_rate = LAJU
-    wadah.mux(bunyi.encode(f))
-    wadah.mux(bunyi.encode())
-    wadah.close()
-    print(f"{tujuan.name}: {n / FPS:.1f} detik, {tujuan.stat().st_size / 1e6:.1f} MB")
+    kanvas.tutup()
+
+
+def bagian_chibi(r, rekaman):
+    ukuran, kanvas, isi, lantai, badan = (CL, CT), None, bytearray(CL * CT * 4), LANTAI, KECIL
+    g = chibi.GerakChibi((130, L - 130), KECIL / chibi.TINGGI, 880, random.Random(7))
+    g.tetap = True
+    for adegan, tingkah, sedikit, raut, jepang, teks in NASKAH_CHIBI:
+        if kanvas is None or adegan == "tutup" and badan == KECIL:
+            if adegan == "tutup":               # kartu penutup: lebih besar, berdiri di tepi bawah
+                kanvas.tutup()
+                ukuran, badan, lantai = (640, 640), 400, T - 60
+                isi, g.skala, g.x = bytearray(640 * 640 * 4), 400 / chibi.TINGGI, 960
+                g.lantai = (0, L)
+            kanvas = chibi.KanvasChibi(*ukuran, badan)
+        audio = rekaman[jepang] if jepang else np.zeros(0, "f4")
+        bagian, latar = r.suara(audio, max(sedikit, len(audio) / LAJU + .45 if jepang else 0)), np.asarray(layar(adegan), "f4")
+        g.sampai, g.sibuk, g.mau_tidur = g.t + 99, bool(jepang), tingkah == "tidur"
+        if tingkah == "jatuh":
+            g.jatuhkan(520)
+        elif tingkah in ("jalan", "lari"):
+            g.tetap = False
+            g.pergi_ke(560 if tingkah == "jalan" else 1010, tingkah == "lari")
+        elif tingkah in ("duduk", "didekati", "pamit"):
+            g.ganti("duduk" if tingkah == "duduk" else "diam")
+            g.sampai = g.t + 99
+        elif tingkah == "dilepas":
+            g.jatuhkan(g.z, -260)
+        g.ekspresi(raut, tingkah in ("diam", "menghentak") or tingkah == "pamit" and bool(jepang))
+        for i, jendela in enumerate(bagian):
+            maju = i / len(bagian)
+            mx, my = r.tetikus
+            if tingkah == "didekati":
+                r.gerakkan(g.x + 8, lantai - KECIL * .62, .2)
+            elif tingkah == "diangkat":
+                r.gerakkan(860 + 130 * math.sin(maju * 9), lantai - KECIL * .62 - 230 * min(1, maju * 3), .3)
+                g.seret(r.tetikus[0] - 8, lantai - KECIL * .62 - r.tetikus[1])
+                g.tarik = jepit(g.tarik * .8 + (r.tetikus[0] - mx) * .16, -8, 8)
+            else:
+                r.gerakkan(*((620, 250) if tingkah != "dilepas" else (860, 330)))
+                g.tarik *= .85
+            if tingkah in ("jalan", "lari") and g.keadaan == "diam":
+                g.sampai = g.t + 99
+            g.kursor, g.pandang = (r.tetikus[0], (0, jepit((r.tetikus[1] - lantai + KECIL * .5) / (T * .4), -1, 1))) if adegan != "tutup" else (620, (0, 0))
+            buka_mulut(g, jendela)
+            d = g.langkah(1 / FPS)
+            dekor = "ngantuk" if g.mau_tidur else EKSPRESI[g.nama].get("dekor", "")
+            kanvas.pasang_lapis(gambar_lapis(ukuran, badan, teks, jepang, dekor, None, chibi.letak_kepala(g, badan)))
+            kanvas.gambar(d, isi)
+            im = r.simpan(latar, isi, *ukuran, int(g.x - ukuran[0] / 2), int(lantai - ukuran[1] - g.z), adegan != "tutup")
+            if i == int(len(bagian) * .6):
+                contoh.append(im)
+    kanvas.tutup()
 
 
 contoh = []
 if __name__ == "__main__":
-    utama()
-    papan = Image.new("RGB", (640 * 3, 360 * 3))
-    for i, im in enumerate(contoh[:9]):
-        papan.paste(im.resize((640, 360)), (i % 3 * 640, i // 3 * 360))
+    ucapan, tujuan = asyncio.run(suara()), AKAR / "media/tsumii.mp4"
+    r = Rekaman(tujuan)
+    bagian_besar(r, ucapan)
+    bagian_chibi(r, ucapan)
+    r.tutup()
+    print(f"{tujuan.name}: {r.n / FPS:.1f} detik, {tujuan.stat().st_size / 1e6:.1f} MB")
+    papan = Image.new("RGB", (480 * 4, 270 * 5))
+    for i, im in enumerate(contoh[:20]):
+        papan.paste(im.resize((480, 270)), (i % 4 * 480, i // 4 * 270))
     papan.save(Path(AKAR) / ".cache-suara/papan.png")
