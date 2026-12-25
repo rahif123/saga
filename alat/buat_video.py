@@ -266,7 +266,7 @@ def bagian_chibi(r, rekaman):
             buka_mulut(g, jendela)
             d = g.langkah(1 / FPS)
             dekor = "ngantuk" if g.mau_tidur else EKSPRESI[g.nama].get("dekor", "")
-            kanvas.pasang_lapis(gambar_lapis(ukuran, badan, teks, jepang, dekor, None, chibi.letak_kepala(g, badan)))
+            kanvas.pasang_lapis(gambar_lapis(ukuran, badan, teks, jepang, dekor, None, (chibi.letak_kepala(g, badan), None)))
             kanvas.gambar(d, isi)
             im = r.simpan(latar, isi, *ukuran, int(g.x - ukuran[0] / 2), int(lantai - ukuran[1] - g.z), adegan != "tutup")
             if i == int(len(bagian) * .6):

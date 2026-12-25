@@ -17,6 +17,8 @@
   "tempo": "+8%",
   "jeda_komentar_detik": 120,
   "jeda_inisiatif_detik": 150,
+  "jam_rangkuman": 21,
+  "bisa_disela": true,
   "aplikasi_rahasia": [],
   "kata_rahasia": []
 }

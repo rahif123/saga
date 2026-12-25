@@ -3,7 +3,12 @@
 Proses tersendiri, supaya memorinya kembali begitu mik dimatikan. Rekaman hanya ada di memori,
 dan dibuang setelah menjadi teks.
   keluar (stdout): {"unduh": true} | {"siap": true} | {"bicara": true/false} | {"teks": "..."} | {"galat": "..."}
-  masuk  (stdin) : {"bisu": true/false}   selama Tsumii bicara, supaya dia tidak mendengar dirinya sendiri
+                   {"sela": true}   kamu bicara di tengah ucapannya | {"senyap": true}   miknya tidak mengirim suara apa pun
+  masuk  (stdin) : {"bisu": true/false}   selama Tsumii bicara
+
+Yang keluar dari speaker ikut direkam (hanya di memori) lalu dikurangkan dari suara mik, seperti di aplikasi
+telepon. Jadi dia tidak mendengar dirinya sendiri dan boleh disela. Tanpa peredam gema itu, telinganya ditutup
+selama dia bicara.
 """
 import collections
 import json
@@ -24,6 +29,7 @@ JEDA = 8                        # 0,24 detik diam: mulai menerjemahkan, siapa ta
 HENING = 24                     # 0,7 detik diam berarti kalimatnya selesai
 TERPENDEK = 9                   # kurang dari ini cuma ketukan atau batuk
 TERPANJANG = 20 * LAJU // POTONG
+SELA = 10                       # potongan bersuara (0,3 detik) sebelum dianggap menyela; harus tegas supaya dia tidak berhenti sendiri
 LANTAI = .0012                  # suara yang lebih pelan dari ini tidak pernah dianggap bicara
 
 # Whisper mengarang kalimat penutup video saat hanya mendengar derau.
@@ -71,6 +77,45 @@ class Pemenggal:
         return isi if cukup else None
 
 
+class Penyela:
+    """Apakah kamu sedang bicara di tengah ucapan Tsumii? Yang dinilai suara mik setelah gemanya dibuang."""
+    LATIH = 80              # potongan: peredam gema perlu 2,4 detik suara speaker untuk mengenali ruangan
+
+    def __init__(self):
+        self.latih = 0
+        self.sisa = LANTAI          # gema yang masih lolos
+        self.hati = 1.0             # bertambah tiap kali ternyata salah dengar
+        self.mulai()
+
+    def mulai(self):
+        """Tsumii baru mulai bicara."""
+        self.keras = self.lama = 0
+        self.terdengar = False
+
+    def ambang(self):
+        return max(LANTAI * 2, self.sisa * 4) * self.hati
+
+    def dengar(self, bersih, speaker):
+        """Keras suara mik yang sudah bersih dan keras speaker untuk satu potongan. True bila ada yang menyela."""
+        self.lama += 1
+        berbunyi = speaker > .002
+        self.terdengar |= berbunyi
+        self.latih += berbunyi
+        lantang = bersih > self.ambang()
+        if berbunyi:                # ditahan, supaya ucapanmu sendiri tidak dikira gema
+            self.sisa += (min(bersih, self.sisa * 3) - self.sisa) * (.08 if not lantang else .01)
+            self.sisa = max(self.sisa, LANTAI / 8)
+        # Speakernya tidak terekam padahal dia sedang bicara: gemanya tidak bisa dibuang, jadi jangan percaya apa pun.
+        if self.latih < self.LATIH or not self.terdengar and self.lama > 50:
+            self.keras = 0
+            return False
+        self.keras = self.keras + 1 if lantang else max(0, self.keras - 1)
+        return self.keras >= SELA
+
+    def salah(self):
+        self.hati = min(4., self.hati * 1.5)
+
+
 def layak(teks, yakin=0.0, kosong=0.0):
     """Buang hasil kosong, karangan, dan tebakan yang tidak meyakinkan."""
     huruf = re.sub(r"\W", "", teks)
@@ -98,6 +143,8 @@ class Pendengar:
         self.pemenggal = Pemenggal()
         self.kerja = ThreadPoolExecutor(1)
         self.dini = None                # (jumlah potongan bersuara saat dimulai, hasilnya nanti)
+        self.menyela = False
+        self.salah = lambda: None       # dipanggil bila sela tadi ternyata bukan ucapan
 
     def dengar(self, potongan, rms):
         p = self.pemenggal
@@ -117,7 +164,18 @@ class Pendengar:
             else:
                 self.kabari(bicara=False)
 
+    def sela(self, potongan):
+        """Ucapan sudah dimulai di tengah suara Tsumii; lanjutkan dari potongan yang sudah terdengar."""
+        p = self.pemenggal
+        p.ulang()
+        p.bicara, p.isi, p.bersuara, self.menyela = True, list(potongan), SELA, True
+        self.kabari(sela=True)
+        self.kabari(bicara=True)
+
     def selesai(self, hasil):
+        menyela, self.menyela = self.menyela, False
+        if menyela and not hasil.exception() and not hasil.result():
+            self.salah()
         if hasil.exception():
             self.kabari(galat=str(hasil.exception())[:200])
         elif hasil.result():
@@ -129,6 +187,7 @@ class Pendengar:
             self.kabari(bicara=False)
         self.pemenggal.ulang()
         self.dini = None
+        self.menyela = False
 
 
 def muat(model, nama):
@@ -169,11 +228,101 @@ def muat(model, nama):
     return tulis
 
 
-def utama(model, nama):
+def suara_orang(suara):
+    """Benar-benar ucapan, bukan ketukan meja atau sisa bunyi speaker?"""
+    import numpy as np
+    from faster_whisper.vad import get_speech_timestamps
+    suara = suara * min(30., .5 / max(float(np.abs(suara).max()), 1e-6))
+    return sum(p["end"] - p["start"] for p in get_speech_timestamps(suara)) > LAJU * .15
+
+
+def rekam_speaker(isi):
+    """Rekam apa yang sedang keluar dari speaker. miniaudio bisa, tapi pembungkus Python-nya belum menyediakannya."""
+    import miniaudio
+    from miniaudio import ffi, lib
+
+    class Speaker(miniaudio.CaptureDevice):
+        def __init__(self):
+            miniaudio.AbstractDevice.__init__(self)
+            self.format, self.sample_width, self.nchannels = miniaudio.SampleFormat.SIGNED16, 2, 1
+            self.sample_rate, self.buffersize_msec, self.callback_generator = LAJU, 20, None
+            self._ffi_handle = ffi.new_handle(self)
+            c = self._devconfig = lib.ma_device_config_init(lib.ma_device_type_loopback)
+            c.sampleRate, c.periodSizeInMilliseconds, c.pUserData = LAJU, 20, self._ffi_handle
+            c.capture.channels, c.capture.format = 1, self.format.value
+            c.dataCallback, c.stopCallback = lib._internal_data_callback, lib._internal_stop_callback
+            self._context = self._make_context([miniaudio.Backend.WASAPI], miniaudio.ThreadPriority.HIGHEST, "")
+            if (galat := lib.ma_device_init(self._context, ffi.addressof(c), self._device)) != lib.MA_SUCCESS:
+                raise OSError(f"speaker tidak bisa direkam ({galat})")
+
+    alat = Speaker()
+    alat.start(isi)
+    return alat
+
+
+class Peredam:
+    """Mengurangkan suara speaker dari suara mik (WebRTC, seluruhnya di laptop)."""
+    SEPULUH = LAJU // 100       # WebRTC bekerja per 10 milidetik
+
+    def __init__(self):
+        from livekit import rtc
+        self.bingkai = lambda b: rtc.AudioFrame(b, LAJU, 1, self.SEPULUH)
+        self.apm = rtc.AudioProcessingModule(echo_cancellation=True, noise_suppression=False, high_pass_filter=True, auto_gain_control=False)
+        self.speaker = queue.Queue()
+        self.sisa, self.selisih = b"", 0
+        self.alat = rekam_speaker(self._alir())
+
+    def _alir(self):
+        isi = _alir_ke(self.speaker)
+        next(isi)
+        return isi
+
+    def olah(self, potongan):
+        """Satu potongan mik (bytes): kembalikan (yang sudah bersih, suara speaker pada saat yang sama)."""
+        while True:
+            try:
+                self.sisa += self.speaker.get_nowait()
+            except queue.Empty:
+                break
+        satu, bersih, keras = self.SEPULUH * 2, b"", b""
+        self.selisih -= len(potongan)
+        while len(self.sisa) >= satu:
+            keras += self.sisa[:satu]
+            self.apm.process_reverse_stream(self.bingkai(self.sisa[:satu]))
+            self.sisa = self.sisa[satu:]
+            self.selisih += satu
+        # Windows tidak mengirim apa pun selagi tidak ada bunyi; isi dengan hening supaya keduanya tetap sejajar.
+        while self.selisih < -LAJU * 2 // 5:
+            self.apm.process_reverse_stream(self.bingkai(bytes(satu)))
+            self.selisih += satu
+        self.selisih = min(self.selisih, LAJU * 2 // 5)
+        for i in range(0, len(potongan), satu):
+            b = self.bingkai(potongan[i:i + satu])
+            self.apm.process_stream(b)
+            bersih += bytes(b.data)
+        return bersih, keras
+
+    def tutup(self):
+        self.alat.close()
+
+
+def _alir_ke(antre):
+    while True:
+        antre.put(bytes((yield)))
+
+
+def utama(model, nama, disela=True):
     import miniaudio
     import numpy as np
 
     pendengar = Pendengar(muat(model, nama))
+    penyela, peredam = Penyela(), None
+    pendengar.salah = penyela.salah
+    if disela:
+        try:
+            peredam = Peredam()
+        except Exception as e:      # pustakanya tidak terpasang, atau speakernya tidak bisa direkam
+            print(f"[telinga] tidak bisa disela: {type(e).__name__}: {e}", file=sys.stderr)
     masuk, bisu, tamat = queue.Queue(), threading.Event(), threading.Event()
 
     def perintah():
@@ -184,36 +333,59 @@ def utama(model, nama):
                 pass
         tamat.set()
 
-    def alir():
-        while True:
-            masuk.put(bytes((yield)))
-
     threading.Thread(target=perintah, daemon=True).start()
     mik = miniaudio.CaptureDevice(input_format=miniaudio.SampleFormat.SIGNED16, nchannels=1, sample_rate=LAJU, buffersize_msec=60)
-    isi = alir()
+    isi = _alir_ke(masuk)
     next(isi)
     mik.start(isi)
     kabari(siap=True)
-    sisa, tuli_sampai = b"", 0
+    keras = lambda b: float(np.sqrt((b ** 2).mean())) if len(b) else 0.
+    angka = lambda b: np.frombuffer(b, "<i2").astype("f4") / 32768
+    sisa, tuli_sampai, senyap, sudah_senyap = b"", 0, 0, False
+    bicaranya, tadi = False, collections.deque(maxlen=60)      # selama Tsumii bicara; tadi = 1,8 detik suara mik terakhir
     while not tamat.is_set():
         try:
             sisa += masuk.get(timeout=.5)
         except queue.Empty:
             continue
-        if bisu.is_set():
-            tuli_sampai = time.monotonic() + .35        # gema terakhir dari pengeras suara
-        if time.monotonic() < tuli_sampai:
-            pendengar.lupakan()
-            sisa = b""
         while len(sisa) >= POTONG * 2:
-            potongan, sisa = np.frombuffer(sisa[:POTONG * 2], "<i2").astype("f4") / 32768, sisa[POTONG * 2:]
-            pendengar.dengar(potongan, float(np.sqrt((potongan ** 2).mean())))
+            mentah, sisa = sisa[:POTONG * 2], sisa[POTONG * 2:]
+            # Mik yang dimatikan lewat tombol tetap "menyala" bagi Windows, tapi isinya nol semua.
+            senyap = senyap + 1 if np.abs(np.frombuffer(mentah, "<i2").astype(int)).max() < 5 else 0
+            if senyap > 5 * LAJU // POTONG and not sudah_senyap:
+                sudah_senyap = True
+                kabari(senyap=True)
+            bersih, speaker = peredam.olah(mentah) if peredam else (mentah, b"")
+            potongan = angka(bersih)
+            rms = keras(potongan)
+            if bisu.is_set() and not pendengar.menyela:
+                if not bicaranya:
+                    penyela.mulai()
+                    pendengar.lupakan()
+                    tadi.clear()
+                bicaranya = True
+                tuli_sampai = time.monotonic() + (.12 if peredam else .35)      # gema terakhir dari pengeras suara
+                tadi.append(potongan)
+                if peredam and penyela.dengar(rms, keras(angka(speaker))):
+                    if suara_orang(np.concatenate(tadi)):
+                        pendengar.sela(tadi)
+                        bicaranya, tuli_sampai = False, 0
+                    penyela.keras = SELA - 3            # belum yakin: periksa lagi sebentar lagi
+                continue
+            if not bisu.is_set():
+                bicaranya = False
+            if time.monotonic() < tuli_sampai:
+                pendengar.lupakan()
+                continue
+            pendengar.dengar(potongan, rms)
+    if peredam:
+        peredam.tutup()
     mik.close()
 
 
 if __name__ == "__main__":
     sys.stdin.reconfigure(encoding="utf-8")
     try:
-        utama(sys.argv[1], sys.argv[2])
+        utama(sys.argv[1], sys.argv[2], sys.argv[3:] != ["patuh"])
     except Exception as e:
         kabari(galat=f"{type(e).__name__}: {e}"[:200])

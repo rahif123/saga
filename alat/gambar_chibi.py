@@ -124,7 +124,10 @@ def _mata(raut):
                                   + kuas(f"M{149 - r} {y + 2}C{149 - r} {y + t * 1.35} {149 + r} {y + t * 1.35} {149 + r} {y + 2}", 4.4, .5, .5))
     if raut == "tertawa":
         return garis("M122 246C134 226 160 226 174 244", tebal=7.5)
-    if raut == "tutup":
+    if raut == "pusing":            # pusaran
+        p = [(149 + (3 + i * .62) * math.cos(i / 3.1), 236 + (3 + i * .62) * math.sin(i / 3.1)) for i in range(33)]
+        return garis("M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in p), tebal=5.2, awal=.5, akhir=.6)
+    if raut in ("tutup", "elus"):
         return garis("M121 236C134 250 162 250 176 236", tebal=7) + garis("M126 243L118 249", tebal=4)
     if raut == "kaget":
         return isi("M149 206C120 206 118 262 149 262C180 262 178 206 149 206Z", "#ffffff") + garis("M148 206C119 206 118 262 149 262C180 262 179 206 146 206", tebal=5.6, awal=.7, akhir=.7) + isi("M149 224C139 224 138 246 149 246C160 246 159 224 149 224Z", "#5b2b2e")
@@ -140,12 +143,12 @@ def _mata(raut):
 
 
 def muka(raut):
-    kuat = {"malu": 1, "senyum": .95, "tertawa": 1, "kesal": .9}.get(raut, .8)
-    warna = "#ff9d92" if raut in ("malu", "kesal") else RONA
+    kuat = {"malu": 1, "elus": 1, "senyum": .95, "tertawa": 1, "kesal": .9}.get(raut, .8)
+    warna = "#ff9d92" if raut in ("malu", "kesal", "elus") else RONA
     p = isi("M104 262C106 246 146 246 148 264C146 280 106 280 104 262Z", warna, f'opacity="{kuat}"')
-    if raut in ("malu", "kesal"):
+    if raut in ("malu", "kesal", "elus"):
         p += garis("M114 268L120 256", "M124 270L130 257", "M134 269L139 258", tebal=3, warna="#c4485a")
-    alis = {"kesal": "M126 200C142 202 156 207 168 214", "khawatir": "M124 210C138 202 150 197 164 195", "kaget": "M130 190C142 183 156 183 166 188", "malu": "M126 206C138 199 152 197 164 199"}.get(raut)
+    alis = {"kesal": "M126 200C142 202 156 207 168 214", "khawatir": "M124 210C138 202 150 197 164 195", "kaget": "M130 190C142 183 156 183 166 188", "malu": "M126 206C138 199 152 197 164 199", "elus": "M128 210C140 202 152 200 164 203", "pusing": "M124 206C138 198 150 194 164 193"}.get(raut)
     m = p + _mata(raut) + (garis(alis, tebal=4.4) if alis else "")
     return m + cermin(m)
 
@@ -157,7 +160,8 @@ def mulut(nama):
     if nama == "kaget":
         return isi("M200 268C191 268 191 286 200 286C209 286 209 268 200 268Z", "#b04a55") + garis("M200 268C190 268 191 286 200 286C209 286 210 268 199 268", tebal=4.4, awal=.7, akhir=.7)
     s = {"netral": ["M190 277C196 273 204 273 211 278"], "kesal": ["M186 283C192 270 208 270 215 283"], "malu": ["M184 276C188 270 193 270 196 276C199 282 204 282 207 276C210 271 214 271 217 276"],
-         "senyum": ["M184 272C188 282 197 282 200 274C203 282 212 282 216 272"], "khawatir": ["M188 280C194 272 206 272 212 281"], "ngantuk": ["M192 279C197 276 203 276 208 279"], "tidur": ["M193 279C197 276 203 276 207 279"]}[nama]
+         "senyum": ["M184 272C188 282 197 282 200 274C203 282 212 282 216 272"], "khawatir": ["M188 280C194 272 206 272 212 281"], "ngantuk": ["M192 279C197 276 203 276 208 279"], "tidur": ["M193 279C197 276 203 276 207 279"],
+         "elus": ["M184 276C188 270 193 270 196 276C199 282 204 282 207 276C210 271 214 271 217 276"], "pusing": ["M180 278C185 270 190 270 194 278C198 285 202 285 206 278C210 270 215 270 220 278"]}[nama]
     return garis(*s, tebal=4.6, awal=.5, akhir=.4)
 
 
@@ -205,14 +209,20 @@ def lengan_rebah():
     return k + cermin(k)
 
 
+def bintang():
+    p = [(200 + r * math.sin(i * math.pi / 5), 200 - r * math.cos(i * math.pi / 5)) for i in range(11) for r in ((15, 6.5)[i % 2],)]
+    d = "M" + "L".join(f"{x:.1f} {y:.1f}" for x, y in p)
+    return isi(d, "#ffd45e") + garis(d, tebal=4.2, awal=.8, akhir=.8)
+
+
 RAUT = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
 # nama: (fungsi, titik pegangan). Titik pegangan jadi pusat putaran bagian itu.
 LEHER, PINGGUL, BAWAH, SENDI = (200, 300), (200, 372), (200, 410), (200, 200)
 BAGIAN = {
     "belakang": (rambut_belakang, LEHER), "wajah": (wajah, LEHER), "poni": (poni, LEHER), "badan": (badan, PINGGUL), "kucing": (kucing, PINGGUL),
     "lengan": (lengan, SENDI), "lengan_jauh": (lambda: lengan(True), SENDI), "kaki": (kaki, SENDI), "kaki_jauh": (lambda: kaki(True), SENDI),
-    "kaki_duduk": (kaki_duduk, BAWAH), "rambut_rebah": (rambut_rebah, BAWAH), "lengan_rebah": (lengan_rebah, BAWAH),
-    **{f"muka_{n}": (lambda n=n: muka(n), (200, 240)) for n in (*RAUT, "tutup")}, **{f"mulut_{n}": (lambda n=n: mulut(n), (200, 268)) for n in (*RAUT, "buka", "tidur")},
+    "kaki_duduk": (kaki_duduk, BAWAH), "rambut_rebah": (rambut_rebah, BAWAH), "lengan_rebah": (lengan_rebah, BAWAH), "bintang": (bintang, SENDI),
+    **{f"muka_{n}": (lambda n=n: muka(n), (200, 240)) for n in (*RAUT, "tutup", "elus", "pusing")}, **{f"mulut_{n}": (lambda n=n: mulut(n), (200, 268)) for n in (*RAUT, "buka", "tidur", "elus", "pusing")},
 }
 BIDANG, SKALA, VERSI = (0, 10, 400, 420), .95, 3       # bidang gambar tiap bagian, piksel per satuan, banyaknya goyangan
 

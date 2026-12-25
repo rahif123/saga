@@ -27,6 +27,17 @@ ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", 
 GUMAM = [("んー……。", "Hmm..."), ("えっとね……。", "Gini, ya..."), ("そうねえ……。", "Gimana, ya..."),
          ("あのね……。", "Jadi gini..."), ("ん？そうね……。", "Hm? Iya, ya...")]
 
+# Reaksi seketika saat disentuh: (ucapan, subtitle, ekspresi). Direkam sekali juga, jadi tidak menunggu Claude.
+SERUAN = {
+    "elus": [("ちょっ……な、なに撫でてるのよ。", "H-hei... ngapain ngelus-ngelus!", "malu"),
+             ("べ、別に嬉しくなんかないから。", "B-bukannya aku senang, ya.", "malu"),
+             ("も、もうちょっとだけなら……。", "K-kalau sebentar lagi sih... boleh.", "malu")],
+    "goda": [("もう、しつこい！", "Iih, usil banget!", "kesal"), ("つつかないでってば！", "Dibilang jangan dicolek-colek!", "kesal"),
+             ("ふん、もう知らない！", "Hmph, terserah deh!", "kesal")],
+    "pusing": [("目が、回る……。", "Kepalaku... muter-muter...", "khawatir"), ("投げないでよ、ばか！", "Jangan dilempar, dong!", "kesal")],
+    "jatuh": [("きゃっ！", "Kyaa!", "kaget"), ("ちょっと、動かさないで！", "Hei, jendelanya jangan digeser!", "kesal")],
+}
+
 
 def baca_env(berkas):
     """Muat .env sederhana tanpa menimpa yang sudah ada di lingkungan."""
@@ -71,6 +82,7 @@ class Suara:
         self.aivis = Aivis(setelan.get("suara_aivis", ""), setelan.get("aivis_exe", ""))
         self.cadangan = None    # tugas penyalaan mesin cadangan
         self.gumam = {}         # sumber suara: [(ucapan, subtitle, audio)]
+        self.seruan = {}        # sumber suara: {kejadian: [(ucapan, subtitle, ekspresi, audio)]}
 
     @property
     def utama(self):
@@ -95,7 +107,7 @@ class Suara:
         if self.sisa is None or self.sisa < MENIPIS:
             self.siapkan_cadangan()
         if self.utama:
-            self.gumam["elevenlabs"] = await self.rekam_gumam()
+            await self.rekam_semua("elevenlabs")
 
     def siapkan_cadangan(self):
         if not self.aivis.siap and (self.cadangan is None or self.cadangan.done()):
@@ -105,7 +117,7 @@ class Suara:
         try:
             if await self.aivis.nyalakan():
                 print(f"[suara] mesin cadangan siap: AivisSpeech {self.aivis.nama}")
-                self.gumam["aivis"] = await self.rekam_gumam(sumber="aivis")
+                await self.rekam_semua("aivis")
         except Exception as e:
             print(f"[suara] mesin cadangan gagal: {type(e).__name__}: {e}")
 
@@ -135,24 +147,32 @@ class Suara:
         if self.sesi:
             await self.sesi.close()
 
-    async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs"):
+    async def rekam_semua(self, sumber):
+        self.gumam[sumber] = await self.rekam_gumam(sumber=sumber)
+        for apa, daftar in SERUAN.items():
+            jadi = await self.rekam_gumam(sumber=sumber, daftar=daftar)
+            self.seruan.setdefault(sumber, {})[apa] = [(u, t, e, mp3) for (u, t, e), (_, _, mp3) in zip(daftar, jadi)]
+
+    async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs", daftar=GUMAM):
         """[(ucapan, subtitle, audio)] dari cache; yang belum ada dibuat sekali saja."""
         hasil = []
-        for ucapan, subtitle in GUMAM:
+        for ucapan, subtitle, *ekspresi in daftar:
+            ekspresi = ekspresi[0] if ekspresi else "netral"
             sidik = f"aivis|{self.aivis.nama}|{ucapan}" if sumber == "aivis" else f"{self.id}|{self.s.get('model_elevenlabs')}|{self.s.get('kestabilan_suara')}|{ucapan}"
+            sidik += "" if ekspresi == "netral" else f"|{ekspresi}"
             berkas = folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
             try:
                 if not berkas.exists():
                     if sumber == "aivis":
-                        mp3 = await self.aivis.ucapkan(ucapan, "netral")
+                        mp3 = await self.aivis.ucapkan(ucapan, ekspresi)
                     else:
                         async with self.jatah:
-                            mp3 = await asyncio.wait_for(self._elevenlabs(ucapan, "netral"), 10)
+                            mp3 = await asyncio.wait_for(self._elevenlabs(ucapan, ekspresi), 10)
                     folder.mkdir(exist_ok=True)
                     berkas.write_bytes(mp3)
                 hasil.append((ucapan, subtitle, berkas.read_bytes()))
             except Exception as e:
-                print(f"[suara] gumaman dilewati: {type(e).__name__}: {e}")
+                print(f"[suara] rekaman dilewati: {type(e).__name__}: {e}")
                 break
         return hasil
 

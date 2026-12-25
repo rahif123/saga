@@ -46,12 +46,23 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | Klik kanan, lalu **Ingatan dan pengingat** | Melihat dan menghapus semua yang dia ingat |
 | Klik kanan, lalu **Jadi chibi** atau **Jadi ukuran penuh** | Mengganti bentuk badannya |
 | Klik kanan, lalu **Diam di tempat** | Menghentikan chibi yang keluyuran; selama sesi fokus dia duduk sendiri |
-| Seret chibi, lalu lepaskan | Mengangkat dan menjatuhkannya; dia akan protes |
+| Seret chibi, lalu lepaskan | Mengangkat dan menjatuhkannya; dia akan protes. Dilempar kencang, dia pusing |
+| Usap kepalanya dengan kursor | Dia tersipu |
+| Klik berkali-kali | Dia ngambek dan lari menjauh |
+| Bicara saat dia sedang bicara (mik menyala) | Dia berhenti dan mendengarkan |
+| "rangkuman hari ini", atau tunggu jam 9 malam | Dia menceritakan berapa lama kamu ngoding, menonton, dan seterusnya |
+| Klik kanan, lalu **Nyala saat laptop dinyalakan** | Dia bangun sendiri setiap kamu masuk Windows |
 | Klik kanan | Jeda pantauan, ukuran, pindah sisi, tidurkan |
 
 Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.
 
-**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Dia memiringkan kepala saat menangkap suaramu, dan telinganya ditutup selagi dia sendiri bicara. Mik selalu mati saat Tsumii baru dinyalakan.
+**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru dinyalakan.
+
+**Bisa disela tanpa mendengar dirinya sendiri.** Suara yang keluar dari speaker ikut direkam di memori, lalu dikurangkan dari suara mik dengan peredam gema WebRTC. Yang tersisa hanya suaramu. Supaya dia tidak berhenti gara-gara ketukan meja, sisanya harus cukup keras selama 0,3 detik dan dikenali sebagai ucapan. Dalam simulasi ruangan, dia berhenti sekitar 1,2 detik setelah disela, dan kata pertamamu bisa tidak tertangkap kalau dia sedang bicara keras. Atur lewat `bisa_disela`.
+
+**Jendela jadi tempat bermain.** Tsumii kecil bisa melompat ke tepi atas jendela yang tidak dimaksimalkan, berjalan di atasnya, dan duduk dengan kaki menjuntai. Geser jendelanya pelan, dia ikut; sentak atau tutup, dia jatuh. Yang dibaca hanya letak dan urutan jendela.
+
+**Rangkuman harian dihitung kode.** Program menjumlahkan lama tiap jenis kegiatan; Claude hanya merangkai kalimatnya, jadi angkanya tidak dikarang. Waktunya diatur lewat `jam_rangkuman`; nilai `0` mematikannya.
 
 **Melihat hanya saat diminta.** Sehari-hari Tsumii cuma tahu nama program dan judul jendela. Kalau kamu menyuruhnya melihat layar, satu potret jendela terdepan dikirim ke Claude; jendela lain tidak ikut, gambarnya tidak disimpan ke disk, dan aplikasi yang dirahasiakan ditolak.
 
@@ -89,15 +100,18 @@ Kredit suara: AivisSpeech: 花音.
 |---|---|
 | Nama program, judul jendela, lama kegiatan | Claude, hanya saat Tsumii bicara |
 | Teks jawaban Tsumii | ElevenLabs atau layanan suara Microsoft Edge; tidak ke mana-mana saat memakai AivisSpeech |
-| Suaramu, kalau mik dipakai | Layanan pengenal suara milik browser |
+| Suaramu, kalau mik dipakai | Tetap di laptop; hanya teksnya yang ke Claude. Tampilan `"jendela"` memakai pengenal suara milik browser |
+| Suara dari speaker, selama mik menyala | Tetap di memori laptop, hanya untuk membuang gema |
+| Lama tiap jenis kegiatan | Claude, saat dirangkum |
 
-Isi layar dan ketikan tidak pernah dibaca, dan Tsumii tidak menyimpan catatan aktivitas. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
+Ketikan tidak pernah dibaca, dan isi layar hanya dilihat kalau kamu memintanya. Untuk rangkuman harian, Tsumii menyimpan jenis kegiatan dan lamanya di `.harian.json` selama 14 hari, tanpa nama program atau judul jendela; hapus lewat klik kanan, **Ingatan dan pengingat**. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
 
 Saringan ini berbasis daftar, jadi tidak sempurna. Tambahkan kata milikmu di `setelan.json`.
 
 ## Batasan
 
-- Tsumii hanya tahu judul jendela, bukan isinya.
+- Tsumii hanya tahu judul jendela, bukan isinya, kecuali kamu memintanya melihat.
+- Dia tidak bisa naik ke jendela yang dimaksimalkan, karena di atasnya tidak ada tempat.
 - Tidak bisa dipakai tanpa internet.
 - `edge-tts` memakai layanan Microsoft secara tidak resmi. Kalau layanan itu berubah, Tsumii memakai suara browser.
 

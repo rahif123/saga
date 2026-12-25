@@ -13,16 +13,19 @@ from datetime import datetime
 
 from aiohttp import WSMsgType, web
 
-from . import pantau
+from . import awal, harian, pantau
 from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
-from .suara import Suara, baca_env, kalimat_jadi
+from .suara import SERUAN, Suara, baca_env, kalimat_jadi
 
 PORT = int(os.environ.get("SAGA_PORT", 8765))
 ASAL_SAH = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 # Tanpa batas ini numpy memesan sekitar 600 MB untuk puluhan utas yang tidak terpakai, di tiap proses.
 HEMAT = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "4"}
+DISENTUH = {"elus": "mengelus kepalamu", "goda": "mencolek-colek kamu bertubi-tubi", "pusing": "melemparmu sampai pusing",
+            "jatuh": "menggeser atau menutup jendela yang sedang kamu duduki sampai kamu jatuh"}
+SEBUT_JEPANG = " Di bagian Jepangnya, kegiatan dan angkanya juga dalam bahasa Jepang, misalnya: プログラミング三時間十分."
 INANG_SAH = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
 
@@ -38,6 +41,7 @@ class Tsumii:
     def __init__(self, setelan):
         self.s = setelan
         self.buku = Ingatan(AKAR / os.environ.get("SAGA_INGATAN", ".ingatan.json"))
+        self.harian = harian.Harian(AKAR / os.environ.get("SAGA_HARIAN", ".harian.json"))
         self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"],
                          setelan["bahasa_suara"], self.buku)
         self.fokus = None
@@ -53,6 +57,9 @@ class Tsumii:
         self.badan = self.job = None    # proses badan di pojok layar
         self.subtitel = None    # proses subtitle melayang
         self.telinga = self.job_telinga = None  # proses pendengar mik
+        self.disela = False     # ucapan terakhirnya dipotong lewat mik
+        self.sentuhan = []      # yang terjadi pada badannya sejak obrolan terakhir
+        self.seruan_lalu, self.seruan_pada = None, -1e9
 
     async def siarkan(self, data):
         for ws in list(self.klien):
@@ -73,7 +80,8 @@ class Tsumii:
         hidup = self.telinga and self.telinga.returncode is None
         if nyala and not hidup:
             self.telinga = await asyncio.create_subprocess_exec(
-                sys.executable, "-m", "saga.telinga", self.s["model_telinga"], self.s["nama_karakter"], cwd=AKAR,
+                sys.executable, "-m", "saga.telinga", self.s["model_telinga"], self.s["nama_karakter"],
+                *([] if self.s["bisa_disela"] else ["patuh"]), cwd=AKAR,
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 env={**os.environ, **HEMAT, "HF_HUB_DISABLE_TELEMETRY": "1"}, creationflags=0x08000000)
             self.job_telinga = ikat_umur(self.telinga.pid)
@@ -91,8 +99,14 @@ class Tsumii:
                 continue
             if "teks" in d:
                 await self.siarkan({"jenis": "terdengar", "teks": d["teks"]})
-                self.mulai_bicara(f"Dia berkata (lewat mik, bisa salah dengar): {d['teks'][:1000]}", dari_pengguna=True,
+                sela, self.disela = "menyela ucapanmu, " if self.disela else "", False
+                self.mulai_bicara(f"Dia berkata ({sela}lewat mik, bisa salah dengar): {d['teks'][:1000]}", dari_pengguna=True,
                                   lihat=pantau.minta_dilihat(d["teks"]))
+            elif "sela" in d:
+                self.disela = True
+                await self.potong()
+            elif "senyap" in d:
+                await self.siarkan({"jenis": "telinga", "keadaan": "senyap"})
             elif "bicara" in d:
                 self.didengar = d["bicara"]
                 await self.siarkan({"jenis": "telinga", "keadaan": "bicara" if d["bicara"] else "siap"})
@@ -140,6 +154,30 @@ class Tsumii:
     def mulai_fokus(self, menit, kerja=""):
         self.fokus = pantau.Fokus(menit, kerja[:80]) if menit else None
 
+    async def tersentuh(self, apa):
+        """Reaksi seketika dari rekaman, tanpa Claude. Dia baru membahasnya kalau kalian mengobrol sesudahnya."""
+        if apa not in SERUAN:
+            return
+        self.sentuhan = [*self.sentuhan, apa][-20:]
+        self.pengamat.hening_sejak = time.monotonic()
+        if self.didengar or self.tugas and not self.tugas.done() or time.monotonic() - self.seruan_pada < 3:
+            return
+        self.seruan_pada = time.monotonic()
+        ada = self.suara.seruan.get(self.suara.sumber, {}).get(apa) or [(*x, None) for x in SERUAN[apa]]
+        ucapan, subtitle, ekspresi, mp3 = random.choice([x for x in ada if x[1] != self.seruan_lalu] or ada)
+        self.seruan_lalu, self.nomor = subtitle, self.nomor + 1
+        await self.siarkan({"jenis": "ucap", "id": self.nomor, "ekspresi": ekspresi, "kalimat": subtitle, "akhir": False,
+                            "asli": ucapan if self.s["bahasa_suara"] == "ja" else None, "audio": base64.b64encode(mp3).decode() if mp3 else None})
+        await self.siarkan({"jenis": "selesai", "id": self.nomor})
+
+    def rangkum(self, diminta=False):
+        """Ceritakan kegiatan hari ini. Angkanya dihitung program; Claude hanya merangkai kalimatnya."""
+        return self.mulai_bicara(
+            f"<kejadian>{'Dia minta rangkuman harinya.' if diminta else 'Hari sudah malam, jadi kamu merangkum harinya tanpa diminta.'} "
+            f"{self.harian.untuk_otak()} Sebut satu atau dua angka terbesarnya persis seperti di atas, bandingkan dengan kemarin kalau ada, "
+            f"lalu puji atau tegur dengan gayamu. Paling banyak tiga baris.{self.s['bahasa_suara'] == 'ja' and SEBUT_JEPANG or ''}</kejadian>",
+            cadangan=self.harian.untuk_otak(), sesudah=self.harian.tandai)
+
     def turuti(self, teks, pesan):
         """Jalankan usulan Claude yang lolos pemeriksaan; kembalikan kalimat konfirmasi untuk ditampilkan."""
         kabar, diingatkan = [], False
@@ -180,6 +218,12 @@ class Tsumii:
             gambar, alasan = await asyncio.to_thread(pantau.potret, self.s["aplikasi_rahasia"], self.s["kata_rahasia"])
             print(f"[lihat] {f'{len(gambar) // 1024} KB' if gambar else alasan}")
             pesan += "\n(Potret jendelanya terlampir.)" if gambar else f"\n(Tidak ada potret: {alasan}. Katakan itu.)"
+        if self.sentuhan:
+            hitung = ", ".join(f"{DISENTUH[x]} {self.sentuhan.count(x)} kali" for x in dict.fromkeys(self.sentuhan))
+            pesan += f"\n(Sejak obrolan terakhir, dia sempat {hitung}. Singgung hanya kalau pas.)"
+            self.sentuhan = []
+        if bergumam and harian.MINTA.search(pesan):
+            pesan += f"\n(Catatan program: {self.harian.untuk_otak()} Pakai angkanya persis.{self.s['bahasa_suara'] == 'ja' and SEBUT_JEPANG or ''})"
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), f"{datetime.now():%H:%M, tanggal %Y-%m-%d} ({HARI[datetime.now().weekday()]})")
         self.nomor += 1
@@ -304,6 +348,9 @@ class Tsumii:
                 f"<kejadian>Dia sedang dalam mode fokus{kerja}, sisa {f.sisa()} menit, tapi malah {self.aktivitas.kategori} di "
                 f"{self.aktivitas.program}. Tegur singkat supaya dia kembali.</kejadian>"):
             f.sudah_ditegur()
+        if not f and self.harian.waktunya(self.s["jam_rangkuman"]) and pantau.lama_diam() < 60 and not (
+                self.aktivitas and self.aktivitas.kategori == "main game"):
+            self.rangkum()
 
     async def jaga_waktu(self):
         while True:
@@ -325,8 +372,10 @@ class Tsumii:
         return self.pengamat.amati(self.aktivitas, pantau.lama_diam(), datetime.now().hour)
 
     async def pantau_terus(self):
+        lalu = time.monotonic()
         while True:
             await asyncio.sleep(1)
+            lama, lalu = time.monotonic() - lalu, time.monotonic()
             if not (self.memantau and self.klien):
                 continue
             if self.didengar or (self.tugas and not self.tugas.done()):
@@ -336,6 +385,8 @@ class Tsumii:
             except Exception as e:  # satu jendela aneh tidak boleh mematikan pemantau
                 print(f"[pantau] {type(e).__name__}: {e}")
                 continue
+            if self.aktivitas:
+                self.harian.catat(self.aktivitas.kategori, pantau.lama_diam(), lama)
             await self.siarkan(self.status())
             if alasan and not self.fokus:
                 self.mulai_bicara(f"<kejadian>{alasan}</kejadian>")
@@ -385,8 +436,16 @@ async def ws_masuk(req):
                                   " sangat singkat.</kejadian>")
             elif jenis in ("ingatan", "hapus"):
                 if jenis == "hapus":
-                    saga.buku.hapus(d.get("apa"), d.get("id"))
-                await ws.send_json({"jenis": "ingatan", "catatan": saga.buku.d["catatan"], "pengingat": saga.buku.d["pengingat"]})
+                    if d.get("apa") == "harian":
+                        saga.harian.hapus(d.get("id"))
+                    else:
+                        saga.buku.hapus(d.get("apa"), d.get("id"))
+                await ws.send_json({"jenis": "ingatan", "catatan": saga.buku.d["catatan"], "pengingat": saga.buku.d["pengingat"],
+                                    "harian": saga.harian.daftar()})
+            elif jenis == "sentuh":
+                await saga.tersentuh(d.get("apa"))
+            elif jenis == "rangkuman":
+                saga.rangkum(diminta=True)
             elif jenis == "potong":
                 await saga.potong()
             elif jenis == "telinga":
@@ -447,6 +506,8 @@ def buat_app(setelan=None, pantau_nyala=True):
                 x.cancel()
         if saga.otak.penyegar:
             saga.otak.penyegar.cancel()
+        if saga.harian.belum:
+            saga.harian.simpan()
         await saga.pasang_telinga(False)
         await saga.otak.tutup()
         await saga.suara.tutup()
@@ -477,6 +538,8 @@ def main():
     if sys.stdout is None:                      # dijalankan tanpa jendela konsol
         sys.stdout = sys.stderr = open(AKAR / "tsumii.log", "w", encoding="utf-8", buffering=1)
     baca_env(AKAR / ".env")
+    if awal.dari_awal():
+        awal.tunggu_jaringan()
     print(f"Tsumii bangun di http://127.0.0.1:{PORT}  (Ctrl+C untuk menidurkannya)")
     web.run_app(buat_app(), host="127.0.0.1", port=PORT, print=None, shutdown_timeout=3)
 
