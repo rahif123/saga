@@ -33,7 +33,7 @@ Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo 
 
 ### Suara ElevenLabs (opsional)
 
-Lebih ekspresif dan cepat. Isi `ELEVENLABS_API_KEY` di `.env` dan id suaranya di `suara_elevenlabs` pada `setelan.json`. Kalau kosong atau jatahnya habis, Saga memakai suara Edge.
+Lebih ekspresif dan cepat. Isi `ELEVENLABS_API_KEY` di `.env` dan id suaranya di `suara_elevenlabs` pada `setelan.json`. Kalau kosong atau jatahnya habis, Saga memakai suara Edge. Untuk jawaban lebih cepat dengan akting lebih datar, ganti `model_elevenlabs` menjadi `eleven_v4_turbo`.
 
 ## Privasi
 

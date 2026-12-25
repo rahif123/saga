@@ -1,5 +1,4 @@
 import asyncio
-import base64
 import unittest
 
 from aiohttp import web
@@ -87,23 +86,16 @@ class Kalimat(unittest.TestCase):
 
 
 class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
-    async def jalankan(self, balasan):
+    async def jalankan(self, status, badan):
         diterima = []
 
         async def tiruan(req):
-            ws = web.WebSocketResponse()
-            await ws.prepare(req)
-            async for m in ws:
-                diterima.append(m.json())
-                if diterima[-1].get("close_socket"):
-                    for b in balasan:
-                        await ws.send_json(b)
-                    break
-            return ws
+            diterima.append((req.match_info["id"], req.headers["xi-api-key"], await req.json()))
+            return web.Response(status=status, body=badan)
         app = web.Application()
-        app.router.add_get("/", tiruan)
+        app.router.add_post("/v1/text-to-speech/{id}/stream", tiruan)
         async with TestServer(app) as srv:
-            s = Suara({"suara_elevenlabs": "v1"}, str(srv.make_url("/")))
+            s = Suara({"suara_elevenlabs": "v1"}, str(srv.make_url("")).rstrip("/"))
             s.kunci = "uji"
 
             async def edge(_):
@@ -114,18 +106,23 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
             await s.tutup()
         return hasil, diterima, s
 
-    async def test_audio_digabung(self):
-        a = [{"audio": base64.b64encode(x).decode()} for x in (b"ab", b"cd")]
-        hasil, diterima, s = await self.jalankan([*a, {"is_final": True}])
+    async def test_permintaan_dan_audio(self):
+        hasil, diterima, s = await self.jalankan(200, b"abcd")
         self.assertEqual(hasil, b"abcd")
-        self.assertEqual(diterima[0]["voices"], ["v1"])
-        self.assertEqual(diterima[1]["inputs"][0]["text"], "[annoyed] Dasar. ")
+        self.assertEqual(diterima[0][:2], ("v1", "uji"))
+        self.assertEqual(diterima[0][2]["text"], "[annoyed] Dasar.")
+        self.assertEqual(diterima[0][2]["model_id"], "eleven_v4")
         self.assertTrue(s.utama)
 
     async def test_jatah_habis_pindah_ke_edge(self):
-        hasil, _, s = await self.jalankan([{"error": "quota_exceeded"}])
+        hasil, _, s = await self.jalankan(401, b'{"detail":{"status":"quota_exceeded"}}')
         self.assertEqual(hasil, b"edge")
         self.assertFalse(s.utama)
+
+    async def test_gangguan_sesaat_tetap_dicoba_lagi(self):
+        hasil, _, s = await self.jalankan(500, b"")
+        self.assertEqual(hasil, b"edge")
+        self.assertTrue(s.utama)
 
 
 class Aliran(unittest.IsolatedAsyncioTestCase):

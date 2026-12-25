@@ -3,6 +3,8 @@
   "nama_pengguna": "",
   "model": "claude-haiku-5-5",
   "suara_elevenlabs": "",
+  "model_elevenlabs": "eleven_v4",
+  "kestabilan_suara": 0.2,
   "suara": "id-ID-GadisNeural",
   "nada": "+18Hz",
   "tempo": "+8%",
