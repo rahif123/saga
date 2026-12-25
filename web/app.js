@@ -47,7 +47,9 @@ setInterval(aturWaktu, 60_000);
 ikutiMouse(window);
 
 // --- bicara --------------------------------------------------------------
-function tulis(teks, kelas = "") {
+function tulis(teks, kelas = "", asli = "") {
+  $k("asli").hidden = !asli;
+  $k("asli").textContent = asli || "";
   const u = $k("ucapan");
   u.className = kelas;
   u.textContent = teks || "…";
@@ -88,24 +90,49 @@ function lanjut(d) {
       if (!ucapan.jalan) putar(ucapan);
       return;
     }
-    $k("ucapan").textContent += " " + d.kalimat;
     tambah(d);
   }
 }
 function tambah(d) {
-  ucapan.antrean.push({ teks: d.kalimat ?? d.teks, audio: d.audio });
+  ucapan.antrean.push({ teks: d.kalimat ?? d.teks, asli: d.asli, ekspresi: d.ekspresi, audio: d.audio });
   ucapan.akhir = d.akhir ?? true;
   if (!ucapan.jalan) putar(ucapan);
 }
 
 async function putar(u) {
   u.jalan = true;
-  while (ucapan === u && u.antrean.length) await putarSatu(u.antrean.shift(), u);
+  while (ucapan === u && u.antrean.length) {
+    const k = u.antrean.shift();
+    saga.ekspresi(k.ekspresi);
+    tulis(k.teks, "", k.asli);
+    subtitelLayar(k.teks);
+    await putarSatu(k, u);
+  }
   u.jalan = false;
-  if (ucapan === u && u.akhir) { ucapan = null; selesaiBicara(); }
+  if (ucapan === u && u.akhir) { ucapan = null; subtitelLayar(""); selesaiBicara(); }
 }
 
-async function putarSatu({ teks, audio }, u) {
+// Subtitle melayang hanya bila Saga sedang tertutup aplikasi lain; kalau terlihat, kotak dialognya cukup.
+let subtitelNyala = localStorage.getItem("subtitel") !== "mati", subtitelTampil = false;
+function subtitelLayar(teks) {
+  const isi = subtitelNyala && !pip && !document.hasFocus() ? teks : "";
+  if ((!isi && !subtitelTampil) || ws?.readyState !== 1) return;
+  subtitelTampil = !!isi;
+  ws.send(JSON.stringify({ jenis: "subtitel", teks: isi }));
+}
+function aturSubtitel() {
+  $("subtitel").textContent = "Subtitle di layar: " + (subtitelNyala ? "nyala" : "mati");
+  $("subtitel").setAttribute("aria-pressed", subtitelNyala);
+}
+$("subtitel").onclick = () => {
+  subtitelNyala = !subtitelNyala;
+  localStorage.setItem("subtitel", subtitelNyala ? "nyala" : "mati");
+  aturSubtitel();
+  if (!subtitelNyala) subtitelLayar("");
+};
+aturSubtitel();
+
+async function putarSatu({ teks, asli, audio }, u) {
   if (audio) {
     try {
       const biner = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
@@ -119,13 +146,13 @@ async function putarSatu({ teks, audio }, u) {
       return;
     } catch (e) { console.warn("Audio gagal diputar, memakai suara browser", e); sumber = null; }
   }
-  const suara = window.speechSynthesis?.getVoices().filter((v) => v.lang.replace("_", "-").startsWith("id"));
+  const suara = window.speechSynthesis?.getVoices().filter((v) => v.lang.startsWith(asli ? "ja" : "id"));
   await new Promise((ok) => {
     lepas = ok;
     if (suara?.length) {
-      const s = new SpeechSynthesisUtterance(teks);
-      s.voice = suara.find((v) => /gadis|female|damayanti/i.test(v.name)) ?? suara[0];
-      s.lang = "id-ID"; s.pitch = 1.25; s.rate = 1.08;
+      const s = new SpeechSynthesisUtterance(asli || teks);
+      s.voice = suara.find((v) => /gadis|nanami|haruka|female|damayanti/i.test(v.name)) ?? suara[0];
+      s.lang = asli ? "ja-JP" : "id-ID"; s.pitch = 1.25; s.rate = 1.08;
       s.onstart = () => { if (ucapan === u) denyutSuara = performance.now(); };
       s.onend = s.onerror = ok;
       speechSynthesis.speak(s);
@@ -141,6 +168,7 @@ let lepas = null, bisu = 0, tertunda = [];
 
 function berhentiBicara() {
   ucapan = null;
+  subtitelLayar("");
   denyutSuara = 0;
   clearTimeout(bisu);
   sumber?.stop();
@@ -276,6 +304,7 @@ if ("documentPictureInPicture" in window) {
 if (DEMO) {
   $("demo").hidden = false;
   $("pantau").hidden = true;
+  $("subtitel").hidden = true;
   $("layar").textContent = "Demo: layarmu tidak dipantau.";
   $("privasi").hidden = true;
   $("sapa").textContent = "Teman virtual yang tahu kamu sedang membuka apa, dan punya pendapat soal itu. Di demo ini kegiatannya pura-pura.";

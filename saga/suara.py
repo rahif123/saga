@@ -11,6 +11,8 @@ from pathlib import Path
 import aiohttp
 import edge_tts
 
+from .otak import JEPANG
+
 ALAMAT = "https://api.elevenlabs.io"
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
 ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "kaget": "[surprised]",
@@ -99,7 +101,7 @@ class Suara:
             return None
 
     async def _elevenlabs(self, teks, ekspresi):
-        isi = {"text": f"{ARAHAN.get(ekspresi, '')} {teks}".strip(), "language_code": "id",
+        isi = {"text": f"{ARAHAN.get(ekspresi, '')} {teks}".strip(), "language_code": "ja" if JEPANG.search(teks) else "id",
                "model_id": self.s.get("model_elevenlabs", "eleven_v4"),
                "voice_settings": {"stability": self.s.get("kestabilan_suara", 0.2), "similarity_boost": 1.0}}
         async with self._sesi().post(
@@ -114,7 +116,7 @@ class Suara:
 
     async def _edge(self, teks):
         potongan = bytearray()
-        async for p in edge_tts.Communicate(teks, self.s["suara"], pitch=self.s["nada"],
+        async for p in edge_tts.Communicate(teks, self.s["suara_jepang" if JEPANG.search(teks) else "suara"], pitch=self.s["nada"],
                                             rate=self.s["tempo"]).stream():
             if p["type"] == "audio":
                 potongan += p["data"]

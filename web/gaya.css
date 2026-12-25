@@ -41,6 +41,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 420px; 
 
 .dialog { position: relative; z-index: 1; width: min(860px, calc(100% - 32px)); margin: 0 auto 20px; padding: 24px 28px 18px; border: 3px solid #a48be0; border-radius: 16px; background: #26243a; color: #f7f5ff; }
 .nama { position: absolute; left: 18px; top: -20px; padding: 5px 18px 6px; border: 3px solid #a48be0; border-radius: 999px; background: #55428f; color: #fff; font-weight: 700; line-height: 1.2; }
+#asli { margin-bottom: 4px; font: 500 .92rem/1.4 "Yu Gothic UI", "Meiryo", sans-serif; color: #c3b6ee; }
 #ucapan { min-height: 2.9em; font-size: 1.2rem; line-height: 1.45; text-wrap: pretty; }
 #ucapan.mikir { color: #bdb6dc; }
 #ucapan.galat { color: #ffb9b4; }

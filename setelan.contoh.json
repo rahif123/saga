@@ -5,6 +5,8 @@
   "suara_elevenlabs": "",
   "model_elevenlabs": "eleven_v4",
   "kestabilan_suara": 0.2,
+  "bahasa_suara": "ja",
+  "suara_jepang": "ja-JP-NanamiNeural",
   "suara": "id-ID-GadisNeural",
   "nada": "+18Hz",
   "tempo": "+8%",

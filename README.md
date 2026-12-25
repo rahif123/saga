@@ -2,7 +2,7 @@
 
 **Bagaimana rasanya punya teman di laptop yang tahu kamu sedang apa, dan punya pendapat soal itu?**
 
-Saga adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sedang kamu buka, mengobrol dengan suara dalam bahasa Indonesia, dan sesekali menyeletuk sendiri: saat kamu kabur dari kodingan ke YouTube, kelamaan main game, atau masih kerja jam satu pagi.
+Saga adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sedang kamu buka, berbicara bahasa Jepang dengan subtitle Indonesia seperti di anime, dan sesekali menyeletuk sendiri: saat kamu kabur dari kodingan ke YouTube, kelamaan main game, atau masih kerja jam satu pagi.
 
 ![Saga menegur karena pindah ke YouTube](media/kesal.png)
 
@@ -30,6 +30,10 @@ Klik dua kali `jalankan.bat`; Saga terbuka di Edge (Firefox tidak mendukung mik 
 Untuk mengatur nama panggilan, suara, jeda, atau daftar rahasia, salin `setelan.contoh.json` menjadi `setelan.json`.
 
 Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo ditulis tangan dan layar tidak dipakai.
+
+### Subtitle di layar
+
+Saat jendela Saga tertutup aplikasi lain, terjemahannya melayang di bagian bawah layar. Kliknya tembus dan tidak merebut fokus. Kamu tetap bicara atau menulis dalam bahasa Indonesia. Kalau ingin Saga berbicara bahasa Indonesia, ubah `bahasa_suara` menjadi `"id"`.
 
 ### Suara ElevenLabs (opsional)
 

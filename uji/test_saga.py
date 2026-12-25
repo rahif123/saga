@@ -6,7 +6,7 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from saga import server
 from saga.suara import Suara, kalimat_jadi
-from saga.otak import bingkai_layar, urai
+from saga.otak import Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
 
@@ -141,9 +141,46 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(s.utama)
 
 
+class Dwibahasa(unittest.TestCase):
+    def test_baris(self):
+        t = "[kesal] はあ?また? || Hah? Lagi?\n[malu] べ、別に || B-bu"
+        self.assertEqual(baris_jadi(t)[0], [("kesal", "はあ?また?", "Hah? Lagi?")])
+        self.assertEqual(baris_jadi(t, True)[0][1], ("malu", "べ、別に", "B-bu"))
+        self.assertEqual(t[baris_jadi(t)[1]:][:6], "[malu]")
+        self.assertEqual(baris_jadi("[senyum] Tanpa pemisah", True)[0], [("senyum", "Tanpa pemisah", "Tanpa pemisah")])
+
+    def test_watak_kedua_bahasa(self):
+        for b in ("id", "ja"):
+            w = Otak(bahasa=b).watak
+            self.assertNotIn("{", w)
+            self.assertIn("kesal, malu", w)
+
+
 class Aliran(unittest.IsolatedAsyncioTestCase):
+    async def test_jepang_dengan_subtitle(self):
+        s = server.Saga({**server.baca_setelan(), "bahasa_suara": "ja"})
+        keluar, diucapkan = [], []
+
+        async def pikir(_, mengalir):
+            teks = "[kesal] 遅い! || Lama!\n[malu] 待ってないし。 || Aku nggak nungguin, kok."
+            for i in range(1, len(teks) + 1):
+                mengalir(teks[:i])
+                await asyncio.sleep(0)
+
+        async def ucapkan(k, e):
+            diucapkan.append((k, e))
+            return b"x"
+
+        async def siarkan(d):
+            keluar.append(d)
+        s.otak.pikir, s.suara.ucapkan, s.siarkan = pikir, ucapkan, siarkan
+        await s.bicara("x")
+        self.assertEqual(diucapkan, [("遅い!", "kesal"), ("待ってないし。", "malu")])
+        self.assertEqual([(d["kalimat"], d["asli"], d["ekspresi"]) for d in keluar if "audio" in d],
+                         [("Lama!", "遅い!", "kesal"), ("Aku nggak nungguin, kok.", "待ってないし。", "malu")])
+
     async def test_kalimat_pertama_tidak_menunggu_jawaban_utuh(self):
-        s = server.Saga(server.baca_setelan())
+        s = server.Saga({**server.baca_setelan(), "bahasa_suara": "id"})
         keluar, saat_kalimat_pertama = [], []
 
         async def pikir(_, mengalir):

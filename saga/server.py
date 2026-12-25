@@ -4,13 +4,14 @@ import base64
 import json
 import os
 import re
+import sys
 import time
 from datetime import datetime
 
 from aiohttp import WSMsgType, web
 
 from . import pantau
-from .otak import AKAR, Otak, OtakGagal, bingkai_layar, urai
+from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
 from .suara import Suara, baca_env, kalimat_jadi
 
 PORT = int(os.environ.get("SAGA_PORT", 8765))
@@ -29,7 +30,8 @@ def baca_setelan():
 class Saga:
     def __init__(self, setelan):
         self.s = setelan
-        self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"])
+        self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"],
+                         setelan["bahasa_suara"])
         self.suara = Suara(setelan)
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"])
         self.klien = set()
@@ -38,6 +40,7 @@ class Saga:
         self.didengar = False   # pengguna sedang bicara ke mik
         self.tugas = None
         self.nomor = 0
+        self.subtitel = None    # proses subtitle melayang
 
     async def siarkan(self, data):
         for ws in list(self.klien):
@@ -45,6 +48,19 @@ class Saga:
                 await ws.send_json(data)
             except (ConnectionError, RuntimeError):
                 self.klien.discard(ws)
+
+    async def tampilkan_subtitel(self, teks):
+        if self.subtitel is None or self.subtitel.returncode is not None:
+            if not teks:
+                return
+            self.subtitel = await asyncio.create_subprocess_exec(
+                sys.executable, "-m", "saga.subtitel", stdin=asyncio.subprocess.PIPE, cwd=AKAR,
+                creationflags=0x08000000 if os.name == "nt" else 0)
+        try:
+            self.subtitel.stdin.write(json.dumps({"teks": teks}).encode() + b"\n")
+            await self.subtitel.stdin.drain()
+        except (ConnectionError, OSError):
+            self.subtitel = None
 
     def status(self):
         return {"jenis": "layar", "nama": self.s["nama_karakter"], "memantau": self.memantau,
@@ -58,12 +74,23 @@ class Saga:
         self.nomor += 1
         nomor, t0 = self.nomor, time.perf_counter()
         self.suara.siapkan()
-        antre = asyncio.Queue()     # (ekspresi, kalimat, tugas suara), None = habis
+        antre = asyncio.Queue()     # (ekspresi, ucapan, subtitle, tugas suara), None = habis
         semua, diproses = [], 0
+
+        def masukkan(ekspresi, ucapan, subtitle):
+            t = asyncio.create_task(self.suara.ucapkan(ucapan, ekspresi))
+            semua.append(t)
+            antre.put_nowait((ekspresi, ucapan, subtitle, t))
 
         def olah(teks, selesai=False):
             """Begitu satu kalimat utuh, suaranya langsung dibuat."""
             nonlocal diproses
+            if self.s["bahasa_suara"] == "ja":
+                jadi, terpakai = baris_jadi(teks[diproses:], selesai)
+                diproses += terpakai
+                for ekspresi, ucapan, subtitle in jadi:
+                    masukkan(ekspresi, ucapan, subtitle)
+                return
             tanda = re.match(r"\s*\[\w+\]", teks)
             if not tanda and not selesai and len(teks) < 24:
                 return              # tanda ekspresinya belum lengkap
@@ -74,14 +101,12 @@ class Saga:
             for k in jadi:
                 k = urai(k)[1]
                 if k:
-                    t = asyncio.create_task(self.suara.ucapkan(k, ekspresi))
-                    semua.append(t)
-                    antre.put_nowait((ekspresi, k, t))
+                    masukkan(ekspresi, k, k)
 
         async def kirim():
             pertama = True
             while (isi := await antre.get()) is not None:
-                ekspresi, k, t = isi
+                ekspresi, ucapan, k, t = isi
                 if pertama:             # teks dan raut muka tidak perlu menunggu suara
                     await self.siarkan({"jenis": "tulis", "ekspresi": ekspresi, "kalimat": k})
                 mp3 = await t
@@ -89,6 +114,7 @@ class Saga:
                     print(f"[jeda] mulai bicara setelah {time.perf_counter() - t0:.1f} dtk")
                 await self.siarkan({"jenis": "ucap" if pertama else "lanjut", "id": nomor,
                                     "ekspresi": ekspresi, "kalimat": k, "akhir": False,
+                                    "asli": ucapan if ucapan != k else None,
                                     "audio": base64.b64encode(mp3).decode() if mp3 else None})
                 pertama = False
             await self.siarkan({"jenis": "selesai", "id": nomor})
@@ -166,6 +192,8 @@ async def ws_masuk(req):
                 continue
             if jenis == "tanya" and str(d.get("teks", "")).strip():
                 saga.mulai_bicara(f"Dia berkata: {str(d['teks']).strip()[:1000]}", dari_pengguna=True)
+            elif jenis == "subtitel":
+                await saga.tampilkan_subtitel(" ".join(str(d.get("teks", "")).split())[:300])
             elif jenis == "dengar":
                 saga.didengar = bool(d.get("nyala"))
             elif jenis == "pantau":
@@ -176,6 +204,7 @@ async def ws_masuk(req):
     finally:
         saga.klien.discard(ws)
         saga.didengar = False
+        await saga.tampilkan_subtitel("")
     return ws
 
 
@@ -205,6 +234,8 @@ def buat_app(setelan=None, pantau_nyala=True):
             t.cancel()
         await saga.otak.tutup()
         await saga.suara.tutup()
+        if saga.subtitel and saga.subtitel.returncode is None:
+            saga.subtitel.stdin.close()
 
     async def beranda(_):
         return web.FileResponse(AKAR / "web" / "index.html")
