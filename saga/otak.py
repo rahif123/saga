@@ -26,6 +26,8 @@ Cara bicara: bahasa Indonesia lisan sehari-hari, aku dan kamu. Jawabanmu DIBACAK
 1 sampai 3 kalimat, tanpa emoji, markdown, daftar, atau tautan. Variasikan pembuka; jangan selalu "Hah?" atau
 "bukannya aku peduli".
 
+Kalimat pertama paling banyak enam kata, supaya kamu cepat terdengar.
+
 Format wajib: awali dengan satu ekspresi dalam kurung siku, lalu ucapanmu. Pilihan: {ekspresi}.
 Contoh: [kesal] Baru dibuka lima menit sudah ditinggal nonton. Simpan dulu kodemu, sana.
 
@@ -80,7 +82,7 @@ class Otak:
         env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
         self.proses = await asyncio.create_subprocess_exec(
             claude, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-            "--verbose", "--model", self.model, "--system-prompt", self.watak,
+            "--verbose", "--include-partial-messages", "--model", self.model, "--system-prompt", self.watak,
             "--tools", "", "--strict-mcp-config", "--setting-sources", "",
             "--no-session-persistence", "--disable-slash-commands",
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -94,8 +96,16 @@ class Otak:
             p.kill()
             await p.wait()
 
-    async def pikir(self, pesan):
-        """Kirim satu pesan, kembalikan (ekspresi, ucapan)."""
+    async def hangatkan(self):
+        """Nyalakan prosesnya sebelum dibutuhkan, supaya jawaban pertama tidak lambat."""
+        async with self.kunci:
+            if self.proses is None or self.proses.returncode is not None:
+                await self._nyalakan()
+
+    async def pikir(self, pesan, mengalir=None):
+        """Kirim satu pesan, kembalikan (ekspresi, ucapan).
+
+        mengalir(teks) dipanggil dengan seluruh teks sejauh ini setiap ada tambahan."""
         async with self.kunci:
             if self.giliran >= self.BATAS_GILIRAN:
                 await self.tutup()
@@ -106,7 +116,7 @@ class Otak:
             if baru and self.ingatan:
                 isi = "<obrolan_sebelumnya>\n" + "\n".join(self.ingatan) + "\n</obrolan_sebelumnya>\n" + pesan
             try:
-                teks = await asyncio.wait_for(self._tanya(isi), 45)
+                teks = await asyncio.wait_for(self._tanya(isi, mengalir), 45)
             except BaseException as e:
                 # Jawaban yang terlambat tidak boleh tertukar ke pertanyaan berikutnya.
                 await self.tutup()
@@ -119,15 +129,21 @@ class Otak:
             self.ingatan.append("Saga: " + ucapan)
             return ekspresi, ucapan
 
-    async def _tanya(self, isi):
+    async def _tanya(self, isi, mengalir):
         baris = json.dumps({"type": "user", "message": {"role": "user", "content": isi}})
         self.proses.stdin.write(baris.encode() + b"\n")
         await self.proses.stdin.drain()
+        sejauh_ini = ""
         while mentah := await self.proses.stdout.readline():
             try:
                 data = json.loads(mentah)
             except ValueError:
                 continue
+            if data.get("type") == "stream_event" and mengalir:
+                delta = data.get("event", {}).get("delta", {})
+                if delta.get("type") == "text_delta":
+                    sejauh_ini += delta["text"]
+                    mengalir(sejauh_ini)
             if data.get("type") == "result":
                 if data.get("is_error") or not data.get("result"):
                     raise OtakGagal(str(data.get("result") or "Claude mengembalikan galat.")[:200])

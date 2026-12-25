@@ -4,3 +4,5 @@ __pycache__/
 setelan.json
 .ruang-kosong/
 .profil-edge/
+.env
+.env.*

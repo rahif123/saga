@@ -1,10 +1,12 @@
 import asyncio
+import base64
 import unittest
 
+from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from saga import server
-from saga.suara import potong
+from saga.suara import Suara, kalimat_jadi
 from saga.otak import bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
@@ -74,12 +76,83 @@ class Komentar(unittest.TestCase):
         self.assertEqual(self.jalan("ngoding", 4000, rahasia=True), [])
 
 
-class Suara(unittest.TestCase):
-    def test_potong(self):
-        t = "Hah? Baru sekarang kamu datang. Sana makan dulu sebelum lanjut! Iya."
-        p = potong(t)
-        self.assertEqual(p, ["Hah? Baru sekarang kamu datang.", "Sana makan dulu sebelum lanjut! Iya."])
-        self.assertEqual(potong("Iya."), ["Iya."])
+class Kalimat(unittest.TestCase):
+    def test_mengalir(self):
+        self.assertEqual(kalimat_jadi("Hah? Baru sek"), (["Hah?"], " Baru sek"))
+        self.assertEqual(kalimat_jadi("Baru sek"), ([], "Baru sek"))
+        # Titik di ujung belum tentu akhir kalimat: "1." bisa menjadi "1.5".
+        self.assertEqual(kalimat_jadi("Versi 1."), ([], "Versi 1."))
+        self.assertEqual(kalimat_jadi("Iya. Sana. Makan dulu yang benar. Oke.", True),
+                         (["Iya.", "Sana. Makan dulu yang benar.", "Oke."], ""))
+
+
+class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
+    async def jalankan(self, balasan):
+        diterima = []
+
+        async def tiruan(req):
+            ws = web.WebSocketResponse()
+            await ws.prepare(req)
+            async for m in ws:
+                diterima.append(m.json())
+                if diterima[-1].get("close_socket"):
+                    for b in balasan:
+                        await ws.send_json(b)
+                    break
+            return ws
+        app = web.Application()
+        app.router.add_get("/", tiruan)
+        async with TestServer(app) as srv:
+            s = Suara({"suara_elevenlabs": "v1"}, str(srv.make_url("/")))
+            s.kunci = "uji"
+
+            async def edge(_):
+                return b"edge"
+            s._edge = edge
+            s.siapkan()
+            hasil = await s.ucapkan("Dasar.", "kesal")
+            await s.tutup()
+        return hasil, diterima, s
+
+    async def test_audio_digabung(self):
+        a = [{"audio": base64.b64encode(x).decode()} for x in (b"ab", b"cd")]
+        hasil, diterima, s = await self.jalankan([*a, {"is_final": True}])
+        self.assertEqual(hasil, b"abcd")
+        self.assertEqual(diterima[0]["voices"], ["v1"])
+        self.assertEqual(diterima[1]["inputs"][0]["text"], "[annoyed] Dasar. ")
+        self.assertTrue(s.utama)
+
+    async def test_jatah_habis_pindah_ke_edge(self):
+        hasil, _, s = await self.jalankan([{"error": "quota_exceeded"}])
+        self.assertEqual(hasil, b"edge")
+        self.assertFalse(s.utama)
+
+
+class Aliran(unittest.IsolatedAsyncioTestCase):
+    async def test_kalimat_pertama_tidak_menunggu_jawaban_utuh(self):
+        s = server.Saga(server.baca_setelan())
+        keluar, saat_kalimat_pertama = [], []
+
+        async def pikir(_, mengalir):
+            teks = "[kesal] Hah? Kamu masih di sini rupanya. Sana tidur."
+            for i in range(1, len(teks) + 1):
+                mengalir(teks[:i])
+                await asyncio.sleep(0)
+            saat_kalimat_pertama.extend(d["jenis"] for d in keluar)
+            return "kesal", ""
+
+        async def ucapkan(k, e):
+            return k.encode()
+
+        async def siarkan(d):
+            keluar.append(d)
+        s.otak.pikir, s.suara.ucapkan, s.siarkan = pikir, ucapkan, siarkan
+        await s.bicara("x")
+        self.assertIn("ucap", saat_kalimat_pertama)
+        self.assertEqual([d["jenis"] for d in keluar], ["mikir", "ucap", "lanjut", "lanjut", "selesai"])
+        self.assertEqual([d["kalimat"] for d in keluar[1:-1]],
+                         ["Hah?", "Kamu masih di sini rupanya.", "Sana tidur."])
+        self.assertEqual(keluar[1]["ekspresi"], "kesal")
 
 
 class Giliran(unittest.IsolatedAsyncioTestCase):

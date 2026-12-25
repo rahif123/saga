@@ -2,7 +2,7 @@ import { Karakter } from "./karakter.js";
 import { ADEGAN, JAWAB_DEMO } from "./demo.js";
 
 const $ = (id) => document.getElementById(id);
-const DEMO = !(["127.0.0.1", "localhost"].includes(location.hostname) && location.port === "8765")
+const DEMO = !(["127.0.0.1", "localhost"].includes(location.hostname) && location.port !== "")
   || new URLSearchParams(location.search).has("demo");
 
 const saga = new Karakter($("saga"));
@@ -76,14 +76,22 @@ function ucap(d) {
   berhentiBicara();
   pengenal?.abort();
   saga.ekspresi(d.ekspresi);
-  tulis(d.teks);
+  tulis(d.kalimat ?? d.teks);
   aturKeadaan("bicara");
   ucapan = { id: d.id, antrean: [], akhir: false, jalan: false };
   tambah(d);
 }
 function lanjut(d) {
   if (!sudahBangun) tertunda.push(d);
-  else if (ucapan && ucapan.id === d.id) tambah(d);   // ucapan yang sudah dipotong diabaikan
+  else if (ucapan && ucapan.id === d.id) {           // ucapan yang sudah dipotong diabaikan
+    if (d.jenis === "selesai") {
+      ucapan.akhir = true;
+      if (!ucapan.jalan) putar(ucapan);
+      return;
+    }
+    $k("ucapan").textContent += " " + d.kalimat;
+    tambah(d);
+  }
 }
 function tambah(d) {
   ucapan.antrean.push({ teks: d.kalimat ?? d.teks, audio: d.audio });
@@ -156,7 +164,7 @@ let pengenal;
 function dengar() {
   if (!Pengenal || keadaan !== "diam") return;
   const p = pengenal = new Pengenal();
-  let hasil = "", galat = "";
+  let hasil = "", galat = "", hening = 0;
   const kabari = (nyala) => ws?.readyState === 1 && ws.send(JSON.stringify({ jenis: "dengar", nyala }));
   p.lang = "id-ID";
   p.interimResults = true;
@@ -164,9 +172,13 @@ function dengar() {
     if (!hasil) kabari(true);     // Saga jangan menyela orang yang sedang bicara
     hasil = [...e.results].map((r) => r[0].transcript).join(" ").trim();
     if (keadaan === "dengar") tulis("Kamu: " + hasil, "mikir");
+    // Browser menunggu lama sebelum yakin kamu selesai; 0,8 detik hening sudah cukup.
+    clearTimeout(hening);
+    hening = setTimeout(() => p.abort(), 800);
   };
   p.onerror = (e) => { galat = e.error; };
   p.onend = () => {
+    clearTimeout(hening);
     kabari(false);
     if (pengenal === p) pengenal = null;
     if (keadaan !== "dengar") return;
@@ -222,7 +234,7 @@ function sambung() {
       tulis("…", "mikir");
     }
     else if (d.jenis === "ucap") ucap(d);
-    else if (d.jenis === "lanjut") lanjut(d);
+    else if (d.jenis === "lanjut" || d.jenis === "selesai") lanjut(d);
     else if (d.jenis === "galat") { aturKeadaan("diam"); $("terus").checked = false; tulis(d.teks, "galat"); saga.ekspresi("khawatir"); }
   };
   ws.onclose = () => {

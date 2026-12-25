@@ -2,16 +2,18 @@
 import asyncio
 import base64
 import json
+import os
+import re
 import time
 from datetime import datetime
 
 from aiohttp import WSMsgType, web
 
 from . import pantau
-from .otak import AKAR, Otak, OtakGagal, bingkai_layar
-from .suara import potong, ucapkan
+from .otak import AKAR, Otak, OtakGagal, bingkai_layar, urai
+from .suara import Suara, baca_env, kalimat_jadi
 
-PORT = 8765
+PORT = int(os.environ.get("SAGA_PORT", 8765))
 ASAL_SAH = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 INANG_SAH = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
@@ -28,6 +30,7 @@ class Saga:
     def __init__(self, setelan):
         self.s = setelan
         self.otak = Otak(setelan["model"], setelan["nama_pengguna"])
+        self.suara = Suara(setelan)
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"])
         self.klien = set()
         self.memantau = True
@@ -52,31 +55,56 @@ class Saga:
         await self.siarkan({"jenis": "mikir"})
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), datetime.now().strftime("%H:%M"))
-        t0 = time.perf_counter()
+        self.nomor += 1
+        nomor, t0 = self.nomor, time.perf_counter()
+        self.suara.siapkan()
+        antre = asyncio.Queue()     # (ekspresi, kalimat, tugas suara), None = habis
+        semua, diproses = [], 0
+
+        def olah(teks, selesai=False):
+            """Begitu satu kalimat utuh, suaranya langsung dibuat."""
+            nonlocal diproses
+            tanda = re.match(r"\s*\[\w+\]", teks)
+            if not tanda and not selesai and len(teks) < 24:
+                return              # tanda ekspresinya belum lengkap
+            ekspresi, _ = urai(teks)
+            awal = max(diproses, tanda.end() if tanda else 0)
+            jadi, sisa = kalimat_jadi(teks[awal:], selesai, awal=not semua)
+            diproses = len(teks) - len(sisa)
+            for k in jadi:
+                k = urai(k)[1]
+                if k:
+                    t = asyncio.create_task(self.suara.ucapkan(k, ekspresi))
+                    semua.append(t)
+                    antre.put_nowait((ekspresi, k, t))
+
+        async def kirim():
+            pertama = True
+            while (isi := await antre.get()) is not None:
+                ekspresi, k, t = isi
+                mp3 = await t
+                if pertama:
+                    print(f"[jeda] mulai bicara setelah {time.perf_counter() - t0:.1f} dtk")
+                await self.siarkan({"jenis": "ucap" if pertama else "lanjut", "id": nomor,
+                                    "ekspresi": ekspresi, "kalimat": k, "akhir": False,
+                                    "audio": base64.b64encode(mp3).decode() if mp3 else None})
+                pertama = False
+            await self.siarkan({"jenis": "selesai", "id": nomor})
+
+        pengirim = asyncio.create_task(kirim())
         try:
-            ekspresi, ucapan = await self.otak.pikir(f"{layar}\n{pesan}")
+            mentah = []
+            await self.otak.pikir(f"{layar}\n{pesan}", lambda t: (mentah.append(t), olah(t)))
+            if mentah:
+                olah(mentah[-1], selesai=True)
+            antre.put_nowait(None)
+            await pengirim
+            self.pengamat.catat_bicara()
         except OtakGagal as e:
             await self.siarkan({"jenis": "galat", "teks": str(e)})
-            return
-        t1 = time.perf_counter()
-        # Semua kalimat dibuat serentak, tapi dikirim berurutan begitu siap.
-        kalimat = potong(ucapan)
-        suara = [asyncio.create_task(ucapkan(k, self.s["suara"], self.s["nada"], self.s["tempo"]))
-                 for k in kalimat]
-        self.nomor += 1
-        try:
-            for i, (k, tugas) in enumerate(zip(kalimat, suara)):
-                mp3 = await tugas
-                if i == 0:
-                    print(f"[jeda] otak {t1 - t0:.1f} dtk, suara {time.perf_counter() - t1:.1f} dtk")
-                await self.siarkan({"jenis": "ucap" if i == 0 else "lanjut", "id": self.nomor,
-                                    "ekspresi": ekspresi, "teks": ucapan, "kalimat": k,
-                                    "akhir": i == len(kalimat) - 1,
-                                    "audio": base64.b64encode(mp3).decode() if mp3 else None})
         finally:
-            for tugas in suara:
-                tugas.cancel()
-        self.pengamat.catat_bicara()
+            for t in (pengirim, *semua):
+                t.cancel()
 
     def mulai_bicara(self, pesan, dari_pengguna=False):
         """Pertanyaan pengguna memotong ucapan yang berjalan; celetukan mengalah."""
@@ -165,10 +193,16 @@ def buat_app(setelan=None, pantau_nyala=True):
 
     async def hidup(_):
         t = asyncio.create_task(saga.pantau_terus()) if pantau_nyala else None
+        if pantau_nyala:
+            try:
+                await saga.otak.hangatkan()
+            except OtakGagal as e:
+                print(f"[otak] {e}")
         yield
         if t:
             t.cancel()
         await saga.otak.tutup()
+        await saga.suara.tutup()
 
     async def beranda(_):
         return web.FileResponse(AKAR / "web" / "index.html")
@@ -181,6 +215,7 @@ def buat_app(setelan=None, pantau_nyala=True):
 
 
 def main():
+    baca_env(AKAR / ".env")
     print(f"Saga bangun di http://127.0.0.1:{PORT}  (Ctrl+C untuk menidurkannya)")
     web.run_app(buat_app(), host="127.0.0.1", port=PORT, print=None)
 
