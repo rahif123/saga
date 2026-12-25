@@ -235,7 +235,7 @@ def _bungkus(teks, huruf, lebar, per_huruf=False):
     return baris + [kini] if kini else baris
 
 
-def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", mik=""):
+def gambar_lapis(ukuran, badan, teks="", asli="", dekor=""):
     """Balon ucapan di atas kepala dan tanda emosi. Digambar dua kali lebih besar supaya tepinya halus."""
     L, T = ukuran[0] * 2, ukuran[1] * 2
     im = Image.new("RGBA", (L, T))
@@ -280,12 +280,6 @@ def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", mik=""):
             for j, b in enumerate((34, 48, 64)):
                 d.text((kanan + (j * 30 - 30) * s, atas - j * 42 * s), "z", "#eeedf5", _huruf(int(b * s), "seguisb.ttf"), "mm",
                        stroke_width=int(4 * s), stroke_fill="#5b5488")
-    if mik:                                     # tanda mik: selalu terlihat selama dia mendengar
-        x, y, r = 175 * s, T - 95 * s, 44 * s
-        d.ellipse((x - r, y - r, x + r, y + r), fill={"siap": "#5b4a9c", "bicara": "#2f9e6e"}.get(mik, "#6b6a78"), outline="#ffffff", width=int(5 * s))
-        d.rounded_rectangle((x - 10 * s, y - 25 * s, x + 10 * s, y + 6 * s), 10 * s, fill="#ffffff")
-        d.arc((x - 18 * s, y - 16 * s, x + 18 * s, y + 15 * s), 0, 180, fill="#ffffff", width=int(5 * s))
-        d.line((x, y + 14 * s, x, y + 25 * s), fill="#ffffff", width=int(5 * s))
     return im.resize(ukuran, Image.LANCZOS)
 
 
@@ -694,7 +688,7 @@ class Pojok:
         dekor = EKSPRESI[self.gerak.nama].get("dekor", "")
         if self.gerak.mau_tidur:
             dekor = "ngantuk"
-        kunci = (self.balon[0], self.balon[1], dekor, self.mik)
+        kunci = (self.balon[0], self.balon[1], dekor)
         if paksa or kunci != getattr(self, "kunci_lapis", None):
             self.kunci_lapis = kunci
             self.kanvas.pasang_lapis(gambar_lapis((self.lebar, self.tinggi), self.badan, *kunci))

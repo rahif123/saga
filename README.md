@@ -38,7 +38,7 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 
 Bagian kosong di sekitarnya tembus klik. Dia menghilang saat ada game atau film layar penuh, dan tertidur kalau laptop tidak disentuh 3 menit.
 
-**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Tanda mik di sampingnya selalu tampak selama dia mendengar, dan telinganya ditutup selagi dia sendiri bicara.
+**Mendengar tanpa jendela.** Ucapanmu diubah menjadi teks oleh Whisper yang berjalan di laptop, jadi rekaman suaramu tidak dikirim ke mana pun; hanya teksnya yang sampai ke Claude. Pertama kali dinyalakan, modelnya diunduh dulu (460 MB). Whisper biasanya selalu mengolah 30 detik audio; di sini hanya sepanjang ucapannya, sehingga waktunya turun dari 1,4 menjadi 0,3 detik di prosesor laptop pembuatnya. Dia memiringkan kepala saat menangkap suaramu, dan telinganya ditutup selagi dia sendiri bicara. Mik selalu mati saat Tsumii baru dinyalakan.
 
 Lebih suka tampilan halaman biasa? Ubah `tampilan` menjadi `"jendela"`.
 
