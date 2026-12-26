@@ -25,7 +25,10 @@ ASAL_SAH = {f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}"}
 # Tanpa batas ini numpy memesan sekitar 600 MB untuk puluhan utas yang tidak terpakai, di tiap proses.
 HEMAT = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "4"}
 DISENTUH = {"elus": "mengelus kepalamu", "goda": "mencolek-colek kamu bertubi-tubi", "pusing": "melemparmu sampai pusing",
-            "jatuh": "menggeser atau menutup jendela yang sedang kamu duduki sampai kamu jatuh"}
+            "jatuh": "menggeser atau menutup jendela yang sedang kamu duduki sampai kamu jatuh",
+            "tolak": "mengelus kepalamu padahal kamu masih sebal", "intip": "memergokimu sedang mengintip dari tempat sembunyi"}
+BANGUN = "(baru saja membangunkanmu)"
+SUASANA = {"senang": "sedang senang karena diperlakukan baik; masih gengsi, tapi lebih lunak", "sebal": "masih sebal karena terus diganggu; jawab lebih ketus, dan luluh kalau dia minta maaf"}
 SEBUT_JEPANG = " Di bagian Jepangnya, kegiatan dan angkanya juga dalam bahasa Jepang, misalnya: プログラミング三時間十分."
 INANG_SAH = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 
@@ -64,7 +67,7 @@ class Tsumii:
         self.telinga = self.job_telinga = None  # proses pendengar mik
         self.disela = False     # ucapan terakhirnya dipotong lewat mik
         self.sentuhan = []      # yang terjadi pada badannya sejak obrolan terakhir
-        self.seruan_lalu, self.seruan_pada = None, -1e9
+        self.seruan_lalu, self.seruan_pada, self.suasana = None, -1e9, None
 
     async def siarkan(self, data):
         for ws in list(self.klien):
@@ -160,16 +163,27 @@ class Tsumii:
     def mulai_fokus(self, menit, kerja=""):
         self.fokus = pantau.Fokus(menit, kerja[:80]) if menit else None
 
-    async def tersentuh(self, apa):
+    async def tersentuh(self, apa, suasana=None):
         """Reaksi seketika dari rekaman, tanpa Claude. Dia baru membahasnya kalau kalian mengobrol sesudahnya."""
         if apa not in DISENTUH:
             return
-        self.sentuhan = [*self.sentuhan, apa][-20:]
+        self.sentuhan, self.suasana = [*self.sentuhan, apa][-20:], suasana
         self.pengamat.hening_sejak = time.monotonic()
         if self.didengar or self.tugas and not self.tugas.done() or time.monotonic() - self.seruan_pada < 3:
             return
         self.seruan_pada = time.monotonic()
         await self.seru(apa)
+
+    async def sapa(self, teks):
+        """Baru dibangunkan. Kalau mesin suaranya masih menyala, pakai sapaan yang sudah direkam supaya tidak menunggu."""
+        try:
+            await asyncio.wait_for(self.suara.diperiksa.wait(), 10)
+        except asyncio.TimeoutError:
+            pass
+        if self.suara.utama or self.suara.aivis.siap or not self.suara.seruan.get("aivis", {}).get("bangun"):
+            return self.mulai_bicara(f"Dia berkata: {teks}", dari_pengguna=True)
+        if not self.tugas or self.tugas.done():
+            await self.seru("bangun")
 
     async def seru(self, apa):
         ada = self.suara.seruan.get(self.suara.sumber, {}).get(apa) or [(*x, None) for x in SERUAN[apa]]
@@ -266,6 +280,8 @@ class Tsumii:
         if self.sentuhan:
             hitung = ", ".join(f"{DISENTUH[x]} {self.sentuhan.count(x)} kali" for x in dict.fromkeys(self.sentuhan))
             pesan += f"\n(Sejak obrolan terakhir, dia sempat {hitung}. Singgung hanya kalau pas.)"
+            if self.suasana in SUASANA:
+                pesan += f"\n(Suasana hatimu {SUASANA[self.suasana]}.)"
             self.sentuhan = []
         if self.baru_nyanyi:
             pesan += f"\n(Barusan kamu menyanyikan lagu \"{self.baru_nyanyi}\".)"
@@ -482,6 +498,9 @@ async def ws_masuk(req):
                 continue
             if jenis == "tanya" and str(d.get("teks", "")).strip():
                 teks = str(d["teks"]).strip()[:1000]
+                if teks == BANGUN:
+                    saga.sapaan = asyncio.create_task(saga.sapa(teks))
+                    continue
                 saga.mulai_bicara(f"Dia berkata: {teks}", dari_pengguna=True, lihat=pantau.minta_dilihat(teks))
             elif jenis == "subtitel":
                 await saga.tampilkan_subtitel(" ".join(str(d.get("teks", "")).split())[:300])
@@ -500,7 +519,7 @@ async def ws_masuk(req):
                 await ws.send_json({"jenis": "ingatan", "catatan": saga.buku.d["catatan"], "pengingat": saga.buku.d["pengingat"],
                                     "harian": saga.harian.daftar()})
             elif jenis == "sentuh":
-                await saga.tersentuh(d.get("apa"))
+                await saga.tersentuh(d.get("apa"), d.get("suasana"))
             elif jenis == "rangkuman":
                 saga.rangkum(diminta=True)
             elif jenis == "nyanyi":
@@ -552,15 +571,19 @@ def buat_app(setelan=None, pantau_nyala=True):
                 await saga.otak.hangatkan()
             except OtakGagal as e:
                 print(f"[otak] {e}")
+
+        async def siapkan_suara():
             if saga.s["bahasa_suara"] == "ja":
                 await saga.suara.mulai()
+            saga.suara.diperiksa.set()
         panas = asyncio.create_task(pemanasan()) if pantau_nyala else None
+        suara = asyncio.create_task(siapkan_suara()) if pantau_nyala else None
         if pantau_nyala and saga.s["tampilan"] == "pojok":
             await saga.munculkan_badan()
         elif pantau_nyala:
             asyncio.get_running_loop().call_later(1, buka_halaman)
         yield
-        for x in (t, waktu, panas):
+        for x in (t, waktu, panas, suara):
             if x:
                 x.cancel()
         if saga.otak.penyegar:

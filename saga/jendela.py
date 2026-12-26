@@ -49,6 +49,19 @@ def daftar():
     return hasil
 
 
+def sisi_tampak(jendela, area, badan):
+    """Sisi jendela yang cukup lega untuk mengintip dari baliknya, berdiri di lantai: [(pegangan, arah yang terlihat, garis tepinya)]."""
+    hasil, ruang = [], int(badan * .5)
+    for i, (h, pijakan, (l, t, r, b)) in enumerate(jendela):
+        if not pijakan or area[3] - b > badan * .15 or area[3] - t < badan * 1.1 or r - l < badan:
+            continue
+        for arah, x in ((-1, l), (1, r)):
+            a, z = (x - ruang, x + 10) if arah < 0 else (x - 10, x + ruang)
+            if a >= area[0] and z <= area[2] and not any(l2 < z and r2 > a and t2 < area[3] and b2 > area[3] - badan for _, _, (l2, t2, r2, b2) in jendela[:i]):
+                hasil.append((h, arah, x))
+    return hasil
+
+
 def tepi_tampak(jendela, area, badan):
     """Potongan tepi atas yang tidak tertutup jendela lain dan cukup untuk dipijak: [(pegangan, kiri, kanan, tinggi dari lantai)]."""
     hasil = []

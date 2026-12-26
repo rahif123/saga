@@ -215,6 +215,80 @@ def bintang():
     return isi(d, "#ffd45e") + garis(d, tebal=4.2, awal=.8, akhir=.8)
 
 
+# --- barang untuk kegiatannya; tangannya ikut digambar ---------------------------
+def _lengan_depan(tangan):
+    """Lengan jaket dari bahu ke depan dada; tangan: kode untuk tangan kirinya."""
+    return isi("M164 300C148 314 144 338 152 354C160 366 174 364 178 354C174 346 170 338 170 330C170 320 174 312 180 306Z", JAKET) + garis("M163 302C147 316 144 338 152 354C160 366 175 364 178 354C174 346 170 338 170 330", tebal=5) + garis("M160 360C168 360 175 356 178 350", tebal=4, warna=TOSKA) + tangan
+
+
+def buku():
+    sampul = isi("M200 326C184 316 164 314 144 318L146 368C166 364 184 366 200 376Z", "#d9738a") + garis("M200 326C184 316 164 314 144 318L146 368C166 364 184 366 200 376", tebal=5, awal=.7, akhir=.7) + garis("M190 330C178 324 166 322 154 324", tebal=3, warna="#fffaf5")
+    hal = isi("M200 320C184 310 166 308 148 312L146 320C166 316 184 318 200 328Z", "#fffaf5") + garis("M200 320C184 310 166 308 148 312L146 319", tebal=4, awal=.6, akhir=.6)
+    jari = isi("M150 352C142 350 138 358 142 364C146 370 156 370 160 364C162 358 158 352 150 352Z", KULIT) + garis("M158 354C146 348 137 356 142 364C147 371 158 370 160 362", tebal=4.4)
+    k = isi("M164 300C146 312 138 334 142 352L158 356C160 338 166 320 180 306Z", JAKET) + garis("M163 302C146 314 138 334 142 352", tebal=5) + hal + sampul + jari
+    hati = isi("M172 338C166 330 156 338 164 346L172 353L180 346C188 338 178 330 172 338Z", "#ffd98a")
+    return k + cermin(k) + hati + garis("M200 322L200 376", tebal=4.6, awal=.8, akhir=.8)
+
+
+def halaman():
+    """Selembar kertas yang sedang dibalik; pegangannya di punggung buku."""
+    return isi("M200 322C214 304 232 298 246 302L248 318C232 312 214 316 200 330Z", "#fffaf5") + garis("M200 322C214 304 232 298 246 302L248 318C232 312 214 316 200 330", tebal=4, awal=.6, akhir=.6)
+
+
+def cangkir():
+    s = isi("M172 318L176 350C180 360 220 360 224 350L228 318Z", "#fffaf5") + isi("M172 318C182 310 218 310 228 318C218 326 182 326 172 318Z", "#c98a52")
+    s += isi("M174 332L175 341C188 346 212 346 225 341L226 332C212 337 188 337 174 332Z", "#f59ab3")
+    s += garis("M172 318L176 350C180 360 220 360 224 350L228 318", "M172 318C182 310 218 310 228 318C218 326 182 326 172 318", tebal=4.8, awal=.7, akhir=.7)
+    k = _lengan_depan(isi("M170 334C162 336 162 352 172 354C182 354 184 346 182 340C180 334 176 332 170 334Z", KULIT) + garis("M180 336C166 330 160 346 170 353C180 356 186 346 182 339", tebal=4.4))
+    return s + k + cermin(k)
+
+
+def uap():
+    return garis("M190 300C184 290 196 284 190 272", "M208 296C202 286 214 280 208 266", tebal=5, awal=.2, akhir=.1, warna="#b9b2d8")
+
+
+def pangku():
+    """Tangan bertumpu di pangkuan."""
+    k = _lengan_depan(isi("M170 352C164 356 166 368 176 370C188 370 190 360 184 354C180 350 174 350 170 352Z", KULIT) + garis("M182 353C170 346 162 360 172 369C184 373 191 362 185 355", tebal=4.4))
+    return k + cermin(k)
+
+
+def kuping():
+    """Headphone; dipasang sesudah poni."""
+    s = garis("M80 214C74 118 134 66 200 66C266 66 326 118 320 214", tebal=17, awal=.9, akhir=.9) + garis("M80 214C74 118 134 66 200 66C266 66 326 118 320 214", tebal=8, awal=.9, akhir=.9, warna="#8fd6cf")
+    b = isi("M70 196C58 200 56 252 70 258C84 264 98 256 98 228C98 200 84 190 70 196Z", TOSKA) + garis("M72 195C57 200 55 252 70 258C85 264 99 256 98 228C98 200 84 190 69 196", tebal=5.6, awal=.7, akhir=.7) + garis("M72 210C68 222 68 234 72 244", tebal=4, warna="#d5f3ef")
+    return s + b + cermin(b)
+
+
+def nada():
+    return isi("M188 214C180 212 174 222 182 226C190 229 198 222 196 216Z", "#4fa8a3") + garis("M195 219L200 188C206 196 214 196 216 204", tebal=5, awal=.8, akhir=.3) + garis("M188 214C179 212 174 222 182 226C191 229 198 222 195 216", tebal=4)
+
+
+def meja():
+    """Meja kecil bertaplak, menutupi kakinya."""
+    s = isi("M112 372L108 408L120 409L126 374Z", "#b98254") + garis("M112 372L108 408L120 409L126 374", tebal=4.8, awal=.8, akhir=.8)
+    s += cermin(s)
+    s += isi("M96 358C130 350 270 350 304 358C310 364 310 372 304 376C270 384 130 384 96 376C90 372 90 364 96 358Z", "#d9a06b") + garis("M97 358C130 350 270 350 303 358C311 364 311 372 303 376C270 384 130 384 97 376C89 372 89 364 97 358", tebal=5.4, awal=.8, akhir=.8)
+    s += isi("M138 353L262 353L256 380C246 388 238 380 230 384C220 390 210 382 200 386C190 390 180 382 170 385C160 388 152 382 144 380Z", "#f7d9e0") + garis("M139 354L144 380C152 384 160 389 170 385C180 381 190 391 200 386C210 382 220 391 230 384C238 380 246 389 256 380L261 354", tebal=4.2)
+    return s
+
+
+def cangkir_meja():
+    s = isi("M272 336L274 356C278 362 294 362 298 356L300 336Z", "#fffaf5") + isi("M272 336C278 331 294 331 300 336C294 341 278 341 272 336Z", "#c98a52")
+    return s + garis("M272 336L274 356C278 362 294 362 298 356L300 336", "M272 336C278 331 294 331 300 336C294 341 278 341 272 336", "M300 341C310 340 310 352 299 351", tebal=4, awal=.7, akhir=.7)
+
+
+def lengan_meja():
+    """Lengan terlipat jadi bantal."""
+    k = isi("M200 336C176 330 146 332 132 346C126 356 134 366 148 366L200 366Z", JAKET) + garis("M200 336C176 330 146 332 132 346C125 357 134 367 148 366L200 366", tebal=5.4, awal=.5, akhir=.4)
+    return k + cermin(k) + isi("M222 340C212 340 208 352 216 358C228 362 240 356 238 348C236 342 230 340 222 340Z", KULIT) + garis("M224 340C211 339 207 352 216 358C228 363 241 356 238 347", "M240 338C246 346 246 356 241 363", tebal=4.4)
+
+
+def genggam():
+    """Jari yang mencengkeram tepi; pegangannya tepat di garis tepi."""
+    return isi("M184 196C184 186 216 186 216 196L215 212C212 219 206 217 205 212C203 219 196 219 195 212C193 217 187 218 185 211Z", KULIT) + garis("M184 200C182 185 217 185 216 200L215 211C212 219 206 217 205 211C203 219 196 219 195 211C193 217 187 218 185 211L184 198", tebal=4.6, awal=.7, akhir=.7)
+
+
 RAUT = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
 # nama: (fungsi, titik pegangan). Titik pegangan jadi pusat putaran bagian itu.
 LEHER, PINGGUL, BAWAH, SENDI = (200, 300), (200, 372), (200, 410), (200, 200)
@@ -222,6 +296,8 @@ BAGIAN = {
     "belakang": (rambut_belakang, LEHER), "wajah": (wajah, LEHER), "poni": (poni, LEHER), "badan": (badan, PINGGUL), "kucing": (kucing, PINGGUL),
     "lengan": (lengan, SENDI), "lengan_jauh": (lambda: lengan(True), SENDI), "kaki": (kaki, SENDI), "kaki_jauh": (lambda: kaki(True), SENDI),
     "kaki_duduk": (kaki_duduk, BAWAH), "rambut_rebah": (rambut_rebah, BAWAH), "lengan_rebah": (lengan_rebah, BAWAH), "bintang": (bintang, SENDI),
+    "buku": (buku, PINGGUL), "halaman": (halaman, (200, 326)), "cangkir": (cangkir, PINGGUL), "uap": (uap, (200, 300)), "pangku": (pangku, PINGGUL), "kuping": (kuping, LEHER), "nada": (nada, SENDI),
+    "meja": (meja, BAWAH), "cangkir_meja": (cangkir_meja, BAWAH), "lengan_meja": (lengan_meja, BAWAH), "genggam": (genggam, SENDI),
     **{f"muka_{n}": (lambda n=n: muka(n), (200, 240)) for n in (*RAUT, "tutup", "elus", "pusing")}, **{f"mulut_{n}": (lambda n=n: mulut(n), (200, 268)) for n in (*RAUT, "buka", "tidur", "elus", "pusing")},
 }
 BIDANG, SKALA, VERSI = (0, 10, 400, 420), .95, 3       # bidang gambar tiap bagian, piksel per satuan, banyaknya goyangan

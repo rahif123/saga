@@ -1,4 +1,4 @@
-"""Tsumii versi chibi: badan kecil yang berjalan-jalan di tepi bawah layar dan di atas jendela.
+"""Tsumii versi chibi: badan kecil yang berjalan-jalan, memanjat, dan bersembunyi di layar.
 
 Gambarnya berupa bagian-bagian terpisah (alat/gambar_chibi.py) yang dirangkai ulang setiap saat:
 kaki dan tangan berputar di sendinya, rambut melentur, mukanya berganti sesuai suasana hati.
@@ -19,12 +19,18 @@ SATUAN, VERSI, TINGGI_VERSI = _data["satuan"], _data["versi"], _data["tinggi_ver
 LEMBAR = AKAR / "web/chibi.webp"
 LANTAI, TINGGI = 410., 380.         # letak lantai dan tinggi badan berdiri, dalam satuan gambar
 UKURAN = {"Kecil": .17, "Sedang": .22, "Besar": .28}    # tinggi badan dibanding tinggi layar
-TURUN = {"berdiri": 0., "duduk": 18., "tepi": 34., "rebah": 94.}    # seberapa rendah kepalanya di tiap pose
+TURUN = {"berdiri": 0., "duduk": 18., "tepi": 34., "rebah": 94., "meja": 40.}    # seberapa rendah kepalanya di tiap pose
 PAHA, TELAPAK = 14., ((14, 23.), (-10, 23.))            # panjang paha; ujung jari dan tumit dari lutut
 LANGKAH = {"jalan": (34, 34, .5), "lari": (58, 74, .32)}       # ayunan pinggul, tekukan lutut, detik per putaran
 LAJU = {k: 4 * (PAHA + 23) * math.sin(math.radians(a)) / t for k, (a, _, t) in LANGKAH.items()}     # supaya telapaknya tidak meluncur
 GRAVITASI = 4700.
-LAMA = {"diam": (1.5, 5), "duduk": (9, 24), "tepi": (14, 40), "rebah": (12, 30)}
+LAMA = {"diam": (1.5, 5), "duduk": (9, 24), "tepi": (14, 40), "rebah": (12, 30), "meja": (20, 45)}
+KEGIATAN = {"duduk": ("boneka", "buku", "teh", "musik"), "tepi": ("buku", "teh", "musik", None, None)}
+LAMA_KEGIATAN = 25, 60
+BUJUR = {"sembunyi": -175., "intip": -8., "keluar": 165.}     # letak badannya dari garis tempat bersembunyi, dalam satuan gambar
+LINTANG = {"sembunyi": -(TINGGI + 25), "intip": -150., "keluar": 0.}
+GENGGAM = 205.                      # tinggi tangannya dari telapak kaki saat bergelantungan
+PUDAR = 1500.                       # suasana hatinya kembali biasa kira-kira dalam waktu ini (detik)
 GUNCANG = 1100.                     # jendela yang digeser lebih cepat dari ini membuatnya terpeleset
 PUSING, NGAMBEK = 3.4, 7.           # detik
 
@@ -57,6 +63,18 @@ class GerakChibi:
         self.kejadian = []                      # yang perlu diketahui orang luar: "jatuh", "pusing"
         self.dielus = self.terbentur = False
         self.pusing = self.ngambek = -1.0       # berlangsung sampai saat ini
+        self.hati = 0.0                         # -1 sebal .. 1 senang, menurut perlakuan yang diterimanya
+        self.ditinggal = self.sapa = False      # ditinggal: laptopnya tidak disentuh
+        self.gaya_elus = None
+        self.kegiatan = self.kegiatan_lalu = None
+        self.barang = 0.0                       # sebesar apa barangnya sudah muncul
+        self.sisi = ()                          # sisi jendela tempat bersembunyi: (pegangan, arah yang terlihat, garis tepinya)
+        self.tempat = None                      # (jenis, pegangan, arah, garis): "atas" atau "samping"
+        self.tahap, self.tahap_sampai, self.intipan = "keluar", 0.0, 0
+        self.geseran, self.dipergoki = 0.0, -99.0
+        self.dinding, self.puncak = 1, 0.0
+        self.langit = 0.0                       # tinggi layar; 0 berarti belum diketahui
+        self.kursor_z = 9999.0
 
     # pijakan
     @property
@@ -82,7 +100,7 @@ class GerakChibi:
             self.alas = next((a for a in atap if a[0] == h and a[1] - 6 <= self.x <= a[2] + 6), None)
             if self.alas is None:
                 self.terpeleset()
-            elif not self.vz:
+            elif not self.vz and self.keadaan not in ("intip", "gantung"):
                 self.z = self.alas[3]
 
     def ikut(self, dx, dz, dt):
@@ -111,7 +129,7 @@ class GerakChibi:
         self.vx = (jepit(x, *self.lantai) - self.x) / (self.vz / g + math.sqrt(2 * (puncak - z) / g))
         self.arah = 1 if self.vx > 0 else -1
         self.z += .1
-        self.alas = self.rencana = None
+        self.alas = self.rencana = self.tempat = None
         self.ganti("loncat")
 
     def turun(self):
@@ -125,12 +143,138 @@ class GerakChibi:
         self.pergi_ke(jepit(self.x, a + pinggir, b - pinggir) + self.acak.uniform(-60, 60) * self.skala, True)
         self.rencana = h
 
+    # bersembunyi, memanjat, bergelantungan
+    def bersembunyi(self, tempat):
+        """Mendekati tempatnya dulu kalau perlu, lalu menghilang di baliknya dan mengintip."""
+        jenis, _, arah, garis = tempat
+        self.tempat, self.rencana = tempat, None
+        if jenis == "samping" and abs(self.x - garis) > 170 * self.skala:
+            self.tujuan = jepit(garis + arah * 165 * self.skala, *self.jangkauan)
+            return self.ganti("lari")
+        self._mulai_sembunyi()
+
+    def _mulai_sembunyi(self):
+        jenis, _, arah, garis = self.tempat
+        self.geseran = 0. if jenis == "atas" else (self.x - garis) * arah / self.skala
+        self.intipan = self.acak.randint(2, 4)
+        self.tahap, self.tahap_sampai = "sembunyi", self.t + self.acak.uniform(1.6, 3.5)
+        self.ganti("intip")
+
+    def tempat_sembunyi(self):
+        a, b = self.lantai
+        if self.alas:
+            return [("atas", self.alas[0], 0, self.alas[3])]
+        tepi = 160 * self.skala                 # lantainya berhenti sebelum badannya melewati tepi layar
+        return [("atas", None, 0, 0.), ("samping", None, 1, a - tepi), ("samping", None, -1, b + tepi)] + [("samping", *q) for q in self.sisi] * 2
+
+    def ketahuan(self):
+        """Tempat sembunyinya hilang."""
+        self.x, self.tempat = jepit(self.x, *self.lantai), None
+        self.z = self.dasar
+        self.ganti("diam")
+        self.ekspresi("kaget", True)
+
+    def _intip(self, dt):
+        jenis, h, arah, garis = self.tempat
+        s, t = self.skala, self.t
+        if jenis == "atas":
+            garis = self.dasar
+        elif h is not None:
+            q = next((q for q in self.sisi if q[:2] == (h, arah)), None)
+            if q is None or abs(q[2] - garis) > 40:
+                return self.ketahuan()
+            garis = q[2]
+        self.tempat = jenis, h, arah, garis
+        letak = LINTANG if jenis == "atas" else BUJUR
+        kepala = self.z + (240 - self.turun_intip) * s
+        dekat = math.hypot(self.kursor - self.x, self.kursor_z - kepala) < 260 * s
+        if self.tahap != "keluar" and (self.mau_tidur or self.tetap or self.pergi or self.hati > .35 and dekat and self.tahap == "intip"):
+            self.tahap = "keluar"               # sedang sayang: dia keluar menyambut
+            self.sapa = self.hati > .35
+        elif self.tahap == "intip" and dekat and not self.sibuk:
+            self.intipan -= 1
+            if self.t - self.dipergoki > 25:
+                self.dipergoki = self.t
+                self.kejadian.append("intip")
+            self.tahap, self.tahap_sampai = "sembunyi", t + self.acak.uniform(1.5, 4)
+        elif self.tahap == "sembunyi" and (self.sibuk or t > self.tahap_sampai and not dekat):
+            if jenis == "atas" and self.geseran < letak["sembunyi"] + 8:        # muncul lagi di tempat lain
+                a, b = self.jangkauan
+                self.x = jepit(self.x + self.acak.uniform(-260, 260) * s, min(a + 60 * s, (a + b) / 2), max(b - 60 * s, (a + b) / 2))
+            self.tahap, self.tahap_sampai = "intip" if self.intipan > 0 or self.sibuk else "keluar", t + self.acak.uniform(4, 9)
+        elif self.tahap == "sembunyi" and t > self.tahap_sampai + 12:
+            self.tahap = "keluar"
+        elif self.tahap == "intip" and t > self.tahap_sampai and not self.sibuk:
+            self.intipan -= 1
+            self.tahap, self.tahap_sampai = ("sembunyi", t + self.acak.uniform(1, 3)) if self.intipan > 0 else ("keluar", t)
+        cepat = 13 if self.tahap == "sembunyi" and dekat else 5
+        self.geseran += (letak[self.tahap] - self.geseran) * (1 - math.exp(-dt * cepat))
+        if jenis == "atas":
+            self.z = garis + self.geseran * s
+        else:
+            self.x, self.z = garis + arah * self.geseran * s, 0.
+        if self.tahap == "keluar" and abs(letak["keluar"] - self.geseran) < 4:
+            self.x, self.z, self.tempat = jepit(self.x, *self.lantai), garis if jenis == "atas" else 0., None
+            self.ganti("diam")
+            if self.sapa:
+                self.sapa = False
+                self.ekspresi("senyum", True)
+
+    @property
+    def turun_intip(self):
+        return 40. if self.tempat and self.tempat[0] == "samping" else 0.
+
+    def panjat(self, arah=None):
+        """Lari ke tepi layar, lalu memanjatnya."""
+        a, b = self.lantai
+        self.dinding = arah or (1 if self.x > (a + b) / 2 else -1)
+        self.puncak = self.langit * self.acak.uniform(.25, .55)
+        self.pergi_ke(b if self.dinding > 0 else a, True)
+        self.rencana = "dinding"
+
+    def gantung(self):
+        """Turun dari tepi jendela dan berpegangan di sana."""
+        self.ganti("gantung")
+
+    # suasana hati
+    @property
+    def suasana(self):
+        return "senang" if self.hati > .35 else "sebal" if self.hati < -.35 else "biasa"
+
+    def rasakan(self, besar):
+        self.hati = jepit(self.hati + besar, -1, 1)
+
+    def kejadian_baru(self):
+        """Kejadian sejak terakhir ditanya; yang tidak enak membuatnya sedikit sebal."""
+        baru, self.kejadian = self.kejadian, []
+        self.rasakan(-.12 * len([k for k in baru if k != "intip"]))
+        return baru
+
+    def mulai_dielus(self):
+        """Tanggapannya tergantung suasana hati, dan tidak sama dua kali berturut-turut."""
+        pilihan = {"sebal": ("tolak", "tolak", "tersipu"), "biasa": ("tersipu", "goyang", "buang_muka"), "senang": ("tersipu", "goyang", "manja", "lompat")}[self.suasana]
+        self.gaya_elus = self.acak.choice([p for p in pilihan if p != self.gaya_elus] or pilihan)
+        self.rasakan(.22)
+        if self.gaya_elus == "tolak":
+            self.hentak = self.balik = self.t
+        elif self.gaya_elus == "buang_muka":
+            self.balik = self.t
+        elif self.gaya_elus == "lompat":
+            self.lompat(420.)
+        return self.gaya_elus
+
     # disentuh
     def goda(self):
-        """Dicolek terus: ngambek dan menjauh."""
+        """Dicolek terus: ngambek, lalu menjauh, bersembunyi, atau menghentak-hentak di tempat."""
         self.ngambek = self.t + NGAMBEK
         self.hentak = self.t
-        if not self.tetap and not self.di_udara and self.keadaan != "diseret":
+        self.rasakan(-.3)
+        if self.tetap or self.di_udara or self.keadaan in ("diseret", "intip", "panjat", "gantung"):
+            return
+        r = self.acak.random()
+        if r < .3:
+            self.bersembunyi(self.acak.choice(self.tempat_sembunyi()))
+        elif r < .85 or self.hati < -.35:
             self.kabur()
 
     def kabur(self):
@@ -163,16 +307,16 @@ class GerakChibi:
             self.pegas[1] -= 4
 
     def pergi_ke(self, x, lari=False):
-        self.tujuan, self.rencana = jepit(x, *self.jangkauan), None
+        self.tujuan, self.rencana, self.tempat = jepit(x, *self.jangkauan), None, None
         self.ganti("lari" if lari else "jalan")
 
     def jatuhkan(self, z, vx=0.):
-        self.z, self.vz, self.vx, self.alas = max(z, 1.), 0.0, vx, None
+        self.z, self.vz, self.vx, self.alas, self.tempat = max(z, 1.), 0.0, vx, None, None
         self.terbentur = abs(vx) > 1300
         self.ganti("jatuh")
 
     def seret(self, x, z):
-        self.x, self.z, self.alas, self.vz = jepit(x, *self.lantai), max(0., z), None, 0.0
+        self.x, self.z, self.alas, self.vz, self.tempat = jepit(x, *self.lantai), max(0., z), None, 0.0, None
         if self.keadaan != "diseret":
             self.ganti("diseret")
 
@@ -182,7 +326,15 @@ class GerakChibi:
             self.pegas[1] += 3.2                # badan menekuk sedikit, menutupi pergantian gambar
         self.keadaan, self.sejak = keadaan, self.t
         if keadaan in LAMA:
-            self.sampai = self.t + self.acak.uniform(*LAMA[keadaan])
+            self.sampai = self.t + self.acak.uniform(*LAMA[keadaan]) * (2 if self.ditinggal else 1)
+        lama, self.kegiatan = self.kegiatan, None
+        if keadaan in KEGIATAN:
+            self.kegiatan = self.acak.choice([k for k in KEGIATAN[keadaan] if k != self.kegiatan_lalu] or KEGIATAN[keadaan])
+            self.kegiatan_lalu = self.kegiatan
+            if self.kegiatan:
+                self.sampai = self.t + self.acak.uniform(*LAMA_KEGIATAN)
+        if self.kegiatan != lama:
+            self.barang = 0.0
 
     @staticmethod
     def pose_dari(keadaan):
@@ -195,25 +347,55 @@ class GerakChibi:
     def pilih(self):
         duduk = "tepi" if self.alas else "duduk"        # di atas jendela kakinya menjuntai
         if self.keadaan in ("jalan", "lari"):
+            if self.ditinggal:
+                return self.ganti(self.acak.choice((duduk, "rebah", "meja")))
+            if self.sapa:
+                self.sapa = False
+                self.ganti("diam")
+                return self.ekspresi("senyum", True)
             return self.ganti(self.acak.choices(("diam", duduk, "rebah"), (5, 3, 1))[0])
         if self.tetap:
             return self.ganti(self.acak.choices(("diam", duduk, "rebah"), (2, 5, 2))[0])
-        if self.keadaan == "rebah" or self.keadaan == "diam" and self.acak.random() < (.55 if self.alas else .2):
+        if self.ditinggal and not self.alas:    # mencari pojok yang nyaman
+            a, b = self.lantai
+            pojok = a if self.x < (a + b) / 2 else b
+            return self.pergi_ke(pojok) if abs(self.x - pojok) > 20 * self.skala else self.ganti(self.acak.choice((duduk, "rebah", "meja")))
+        if self.keadaan in ("rebah", "meja") or self.keadaan == "diam" and self.acak.random() < (.55 if self.alas else .2):
             return self.ganti(duduk)
         a, b = self.jangkauan
         lain = [q for q in self.atap if not self.alas or q[0] != self.alas[0]]
         if lain and self.acak.random() < .4:
             return self.naik(self.acak.choice(lain))
+        ulah = self.acak.random()
+        if ulah < (.3 if self.hati < -.35 else .16):
+            return self.bersembunyi(self.acak.choice(self.tempat_sembunyi()))
+        if ulah > .88 and (self.alas or self.langit):
+            return self.gantung() if self.alas else self.panjat()
         if self.alas and (b - a < 300 * self.skala or self.acak.random() < .25):
             return self.turun()
-        x = self.kursor + self.acak.choice((-1, 1)) * 230 * self.skala if self.acak.random() < .25 else self.acak.uniform(a, b)
+        self.sapa = self.acak.random() < {"senang": .5, "biasa": .2, "sebal": 0.}[self.suasana]       # menghampiri kursor
+        x = self.kursor + self.acak.choice((-1, 1)) * 230 * self.skala if self.sapa else self.acak.uniform(a, b)
+        self.sapa &= self.hati > .35
         if abs(x - self.x) < (b - a) * .08:
             x = self.x + math.copysign((b - a) * .2, (a + b) / 2 - self.x)
         self.pergi_ke(x, self.acak.random() < .3)
 
     def _putuskan(self):
         k = self.keadaan
-        if k in ("diseret", "jatuh", "loncat"):
+        if k in ("diseret", "jatuh", "loncat", "intip"):
+            return
+        if k == "panjat":
+            if self.z >= self.puncak:
+                self.ganti("gelantung")
+            return
+        if k in ("gantung", "gelantung"):
+            if self.t - self.sejak > 9 and not self.sibuk or self.mau_tidur or self.tetap or k == "gantung" and not self.alas:
+                if k == "gantung" and self.alas and self.acak.random() < .6:
+                    self.ganti("tepi")          # naik lagi
+                    self.z = self.dasar
+                else:
+                    self.abaikan = self.alas and self.alas[0]
+                    self.jatuhkan(self.z)
             return
         if self.pusing > self.t:
             if k not in ("duduk", "tepi"):
@@ -221,19 +403,19 @@ class GerakChibi:
         elif self.ngambek > self.t and k in ("jalan", "lari") and not self.tetap:
             if (self.tujuan - self.x) * self.arah <= 0 and self.t - self.sejak > .05:
                 self.ganti("diam")
-        elif self.ngambek > self.t and k == "diam" and not self.tetap and self.t - self.sejak > .4 and abs(self.kursor - self.x) < 190 * self.skala:
+        elif (self.ngambek > self.t or self.hati < -.35 and not self.sibuk) and k == "diam" and not self.tetap and not self.mau_tidur and self.t - self.sejak > .4 and abs(self.kursor - self.x) < 190 * self.skala:
             self.kabur()
-        elif self.dielus and k in ("jalan", "lari", "rebah"):
+        elif self.dielus and k in ("jalan", "lari", "rebah", "meja"):
             self.ganti("diam")
         elif self.dielus:
             self.sampai = max(self.sampai, self.t + 1.5)
         elif self.mau_tidur:
-            if k != "rebah":
-                self.ganti("rebah")
+            if k not in ("rebah", "meja"):
+                self.ganti(self.acak.choice(("rebah", "meja")))
         elif self.sibuk:
             if k in ("jalan", "lari"):
                 self.ganti("diam")
-            elif k == "rebah":
+            elif k in ("rebah", "meja"):
                 self.ganti("tepi" if self.alas else "duduk")
             if self.keadaan == "diam" and self.t - self.sejak < .05:
                 self.arah = 1 if self.kursor > self.x else -1
@@ -241,7 +423,12 @@ class GerakChibi:
         elif k in ("jalan", "lari"):
             if self.tetap or (self.tujuan - self.x) * self.arah <= 0 and self.t - self.sejak > .05:
                 atap = next((q for q in self.atap if q[0] == self.rencana), None)
-                if atap and not self.tetap:
+                if self.tempat and not self.tetap:
+                    self._mulai_sembunyi()
+                elif self.rencana == "dinding" and not self.tetap:
+                    self.rencana = None
+                    self.ganti("panjat")
+                elif atap and not self.tetap:
                     pinggir = min(50 * self.skala, (atap[2] - atap[1]) / 2)
                     self.loncat_ke(jepit(self.x, atap[1] + pinggir, atap[2] - pinggir), atap[3])
                 else:
@@ -264,8 +451,20 @@ class GerakChibi:
         """Majukan waktu; hasilnya semua yang perlu digambar."""
         dt = jepit(dt, 0, .05)
         self.t = t = self.t + dt
+        self.hati *= math.exp(-dt / PUDAR)
         self._putuskan()
+        if self.keadaan == "intip":
+            self._intip(dt)
         k, s = self.keadaan, self.skala
+        self.barang += (1 - self.barang) * (1 - math.exp(-dt * 9))
+        tepi = self.lantai[self.dinding > 0] + self.dinding * 160 * s       # tepi layar yang dipanjat
+        if k in ("panjat", "gelantung"):
+            self.x += (tepi - self.dinding * 80 * s - self.x) * (1 - math.exp(-dt * 7))
+            if k == "panjat":
+                self.fase += dt * 8
+                self.z += (150 + 110 * math.sin(self.fase * 2)) * s * dt
+        elif k == "gantung":
+            self.z += (self.dasar - GENGGAM * s - self.z) * (1 - math.exp(-dt * 8))
 
         # badan
         if k in LANGKAH:
@@ -284,7 +483,7 @@ class GerakChibi:
                 self.terbentur |= k == "jatuh" and abs(self.vx) > 500
                 self.vx *= -.5                  # memantul di tepi layar
             self.x = jepit(self.x, *self.lantai)
-        if k != "diseret" and self.di_udara:
+        if k not in ("diseret", "intip", "panjat", "gelantung", "gantung") and self.di_udara:
             tadi = self.z
             self.vz -= GRAVITASI * s * dt
             self.z += self.vz * dt
@@ -310,6 +509,10 @@ class GerakChibi:
             tuju = .35 * math.sin(t * 3)
         elif k == "loncat":
             tuju = .7 * self.arah
+        elif k == "panjat":
+            tuju = .9 * self.dinding
+        elif self.dielus and self.gaya_elus in ("tolak", "buang_muka"):
+            tuju = -.95 if dekat > 0 else .95
         elif self.pusing > t or self.dielus:
             tuju = 0.
         elif t - self.balik < 2.2 or self.ngambek > t:
@@ -318,6 +521,15 @@ class GerakChibi:
             tuju = 0. if self.mau_tidur else dekat * .45
         self.hadap += (tuju - self.hadap) * (1 - math.exp(-dt * 11))
         lihat = (0., 0.) if self.mau_tidur or k in LANGKAH else (dekat * 3.5, jepit(self.pandang[1], -1, 1) * 3)
+        minum = 0.
+        if self.kegiatan and not self.sibuk and not self.dielus:
+            u = (t - self.sejak) % 9
+            if self.kegiatan == "buku":         # matanya menyusuri baris
+                tuju, lihat = 0., (3.5 * math.sin(t * 1.7), 4.)
+            elif self.kegiatan == "teh":
+                minum = halus((u - 5) / .7) * (1 - halus((u - 7.2) / .7))
+            elif self.kegiatan == "boneka":
+                lihat = (0., 4.)
         for i in (0, 1):
             self.lihat[i] += (lihat[i] - self.lihat[i]) * (1 - math.exp(-dt * 9))
 
@@ -337,6 +549,16 @@ class GerakChibi:
             lengan = [95 + 14 * math.sin(t * 13), 95 - 14 * math.sin(t * 13)]
         elif k == "loncat":
             kaki, lengan = ([(20, 10), (-24, 40)], [150, 150]) if self.vz > 0 else ([(34, 50), (20, 40)], [110, 110])
+        elif k == "panjat":
+            kaki = [(26 + 22 * math.sin(self.fase + f), 46 + 26 * math.sin(self.fase + f + .8)) for f in (0, math.pi)]
+            lengan, condong = [128 + 26 * math.sin(self.fase), 128 - 26 * math.sin(self.fase)], 13.
+        elif k in ("gantung", "gelantung"):     # kaki berayun di udara
+            kaki = [(20 * math.sin(t * 3.4 + f), 16 + 14 * math.sin(t * 3.4 + f - .8)) for f in (0, 1.9)]
+            lengan = [118, 118] if k == "gantung" else [118, 24] if self.dinding < 0 else [24, 118]
+        elif k == "intip":
+            if self.tempat[0] == "samping":     # badannya condong keluar dari tempat sembunyi
+                oleng = 22 * self.tempat[2] * (1 - halus((self.geseran - BUJUR["intip"]) / 90)) * halus((self.geseran - BUJUR["sembunyi"]) / 60)
+            lengan = [40, 40]
         elif k == "tepi":                       # kaki menjuntai dan berayun bergantian
             kaki, lengan = [(30 + 16 * math.sin(t * 2.6 + f), 14 + 16 * math.sin(t * 2.6 + f - .7)) for f in (0, 2.4)], [44 + 2 * napas, 44 + 2 * napas]
         elif t - self.hentak < 1.1:             # menghentak-hentakkan kaki
@@ -352,8 +574,15 @@ class GerakChibi:
         if self.pusing > t and not k == "diseret":
             oleng, angguk = 7 * math.sin(t * 4.2), 9 * math.sin(t * 4.2 - .7)
         elif self.dielus:
-            angguk = 5 * math.sin(t * 5) + 3
-        if self.pose == "berdiri" and k not in ("diseret", "jatuh", "loncat"):    # telapak terendah tetap di lantai
+            if self.gaya_elus == "manja":       # kepalanya menyandar ke tanganmu
+                angguk = 11 * jepit((self.kursor - self.x) / (60 * s), -1, 1) + 2 * math.sin(t * 3)
+            elif self.gaya_elus == "goyang":
+                oleng, angguk = 5 * math.sin(t * 4.4), 4 * math.sin(t * 4.4 + .8)
+            elif self.gaya_elus != "tolak":
+                angguk = 5 * math.sin(t * 5) + 3
+        elif self.kegiatan == "musik" and not self.mau_tidur:
+            angguk, oleng = 5.5 * math.sin(t * 5.2), 2.5 * math.sin(t * 2.6)
+        if self.pose == "berdiri" and k not in ("diseret", "jatuh", "loncat", "panjat", "gantung", "gelantung"):    # telapak terendah tetap di lantai
             turun = PAHA + 23 - max(PAHA * math.cos(a) + y * math.cos(a - b) - x * math.sin(a - b) * (k in LANGKAH) for a, b in kaki for x, y in TELAPAK)
             if k == "lari":
                 turun -= 12 * abs(math.sin(self.fase + .6)) * jalan
@@ -369,11 +598,30 @@ class GerakChibi:
             rambut += (5 if k == "jalan" else 9) * math.sin(self.fase * 2 - .9)
         elif k in ("diseret", "jatuh"):
             rambut += 9 * math.sin(t * 7) - self.tarik * 5
-        raut = "pusing" if self.pusing > t and k != "diseret" else "elus" if self.dielus and k != "diseret" else "kesal" if self.ngambek > t else self.nama
+        raut = "pusing" if self.pusing > t and k != "diseret" else ("kesal" if self.gaya_elus == "tolak" else "elus") if self.dielus and k != "diseret" else "kesal" if self.ngambek > t else self.nama
+        if raut == "netral" and not self.sibuk:
+            if self.hati < -.35:
+                raut = "kesal"
+            elif self.hati > .35 or self.kegiatan in ("musik", "boneka"):
+                raut = "senyum"
+        klip, genggam = None, ()
+        if k == "intip":                        # yang di balik jendela tidak digambar; hanya jarinya yang tampak di tepinya
+            jenis, _, arah, garis = self.tempat
+            pegang = halus((self.geseran - (LINTANG if jenis == "atas" else BUJUR)["sembunyi"] * .55) / 50) * (self.tahap != "keluar")
+            klip = (0, garis - self.z) if jenis == "atas" else (arah, garis - self.x)
+            if pegang > .1:
+                genggam = [(x * s, garis - self.z, 0., pegang) for x in (-96, 96)] if jenis == "atas" else [(garis - self.x, 118 * s, arah * math.pi / 2, pegang)]
+        elif k == "gantung" and t - self.sejak > .2:
+            genggam = [(x * s, self.dasar - self.z, 0., 1.) for x in (-92, 92)]
+        elif k == "panjat":
+            genggam = [(tepi - self.x - self.dinding * 4 * s, (150 + 42 * math.sin(self.fase + f)) * s, -self.dinding * math.pi / 2, 1.) for f in (0, math.pi)]
+        elif k == "gelantung":
+            genggam = [(tepi - self.x - self.dinding * 4 * s, GENGGAM * .72 * s, -self.dinding * math.pi / 2, 1.)]
         return {"pose": self.pose, "raut": raut, "bintang": t * 3 if raut == "pusing" else None, "hadap": self.hadap, "lihat": tuple(self.lihat), "kaki": kaki, "lengan": [math.radians(x) for x in lengan],
-                "samping": k in LANGKAH, "turun": turun, "condong": math.radians(condong * self.hadap + oleng), "versi": int(t * (3 if self.mau_tidur else 6)) % VERSI, "angguk": math.radians(angguk + 4 * self.pejam),
-                "napas": napas, "gepeng": p[0] + self.mulut * .02, "putar": math.radians(jepit(self.tarik * 3.2, -32, 32)) if k in ("diseret", "jatuh") or self.alas and self.goyah > 1 else 0.,
-                "mulut": self.mulut, "pejam": max(kedip, self.pejam), "tidur": self.pejam > .6, "rambut": rambut, "tenggelam": self.angkat, "pijak": 4}
+                "samping": k in LANGKAH, "turun": turun, "condong": math.radians(condong * self.hadap + oleng), "versi": int(t * (3 if self.mau_tidur else 6)) % VERSI, "angguk": math.radians(angguk + 4 * self.pejam + (14 if k == "meja" else 0)),
+                "napas": napas, "gepeng": p[0] + self.mulut * .02, "putar": math.radians(jepit(self.tarik * 3.2, -32, 32)) if k in ("diseret", "jatuh") or self.alas and self.goyah > 1 else math.radians(5 * math.sin(t * 1.9)) if k in ("gantung", "gelantung") else 0.,
+                "mulut": self.mulut, "pejam": max(kedip, self.pejam), "tidur": self.pejam > .6, "rambut": rambut, "tenggelam": self.angkat, "pijak": 4,
+                "kegiatan": self.kegiatan, "barang": self.barang, "minum": minum, "waktu": t - self.sejak, "klip": klip, "genggam": genggam}
 
 
 def letak_kepala(g, badan):
@@ -468,6 +716,10 @@ class KanvasChibi:
         dunia = kali((s * (1 + g * .6), 0, 0, -s * (1 - g), self.ukuran[0] / 2, d["pijak"] - d["tenggelam"] * TINGGI * s), taruh(0, -330, d["putar"]))
         dunia = kali(dunia, taruh(-200, 330 - LANTAI + d["turun"]))
         rendah, n = TURUN[pose], d["napas"]
+        if d["klip"]:                           # sisa badannya ada di balik sesuatu
+            arah, jarak = d["klip"]
+            (l, t), x, y = self.ukuran, int(self.ukuran[0] / 2 + jarak), int(d["pijak"] + jarak)
+            self.halus.scissor = (0, int(jepit(y, 0, t)), l, t - int(jepit(y, 0, t))) if not arah else (int(jepit(x, 0, l)), 0, l - int(jepit(x, 0, l)), t) if arah > 0 else (0, 0, int(jepit(x, 0, l)), t)
         pinggang = kali(dunia, taruh(200, 372 + rendah, d["condong"], 1 - .08 * abs(h), 1 + .012 * n))
         batang = kali(pinggang, taruh(-200, -372))
         leher = kali(kali(dunia, taruh(200, 372 + rendah, d["condong"])), taruh(0, -72 - .9 * n - d["mulut"] * 2, d["angguk"] - d["condong"] * .5 + h * .02))
@@ -475,7 +727,7 @@ class KanvasChibi:
         if pose == "rebah":
             self._bagian("rambut_rebah", kali(dunia, taruh(200, LANTAI, 0, 1, 1 + .015 * n)))
         else:
-            self._bagian("belakang", kali(leher, taruh(-h * 7, 3)), lentur=(d["rambut"], -90., 85.))
+            self._bagian("belakang", kali(leher, taruh(-h * 7, 3, 0, 1, .6 if pose == "meja" else 1)), lentur=(d["rambut"], -90., 85.))
         if pose == "berdiri":
             samping = d["samping"]
             mata_angin = 1 if h >= 0 else -1
@@ -490,7 +742,11 @@ class KanvasChibi:
         elif pose == "tepi":
             for sisi, (a, b) in ((1, d["kaki"][1]), (-1, d["kaki"][0])):
                 self._bagian("kaki", kali(dunia, kali(taruh(200 + sisi * 20, 404, 0, sisi), taruh(0, 0, -a))), tekuk=(b, PAHA))
-        if pose != "rebah":
+        if pose == "meja":
+            self._bagian("badan", kali(dunia, taruh(200, 382, 0, 1, 1 + .012 * n)))
+            self._bagian("meja", kali(dunia, taruh(200, LANTAI)))
+            self._bagian("lengan_meja", kali(dunia, taruh(200, LANTAI)))
+        elif pose != "rebah":
             self._bagian("badan", pinggang, toleh=(depan * .6, 14., 46., -200.))
         if pose == "berdiri":
             if samping:
@@ -498,12 +754,22 @@ class KanvasChibi:
             else:
                 for sisi, a in ((-1, a_dekat), (1, a_jauh)):
                     self._bagian("lengan", kali(batang, taruh(200 + sisi * 30, 307, -a * sisi, -sisi)))
-        elif pose == "tepi":
+        elif pose == "tepi" and d["kegiatan"] not in ("buku", "teh"):
             for sisi, a in ((-1, d["lengan"][0]), (1, d["lengan"][1])):
                 self._bagian("lengan", kali(batang, taruh(200 + sisi * 30, 307, -a * sisi, -sisi)))
         elif pose == "duduk":
             self._bagian("kaki_duduk", kali(dunia, taruh(200, LANTAI)))
-            self._bagian("kucing", pinggang)
+        kerja, ada, w = d["kegiatan"], d["barang"], d["waktu"]
+        if kerja == "boneka" or pose == "duduk" and not kerja:
+            naik = max(0., math.sin(w * 1.3)) ** 3      # sesekali diangkat dan digoyang
+            self._bagian("kucing", kali(pinggang, taruh(0, -13 * naik, math.radians(7 * math.sin(w * 7) * naik))))
+        elif kerja == "buku":
+            self._bagian("buku", kali(pinggang, taruh(0, 0, 0, ada, ada)))
+            balik = (w % 7 - 5.6) / .9                  # membalik halaman
+            if 0 < balik < 1:
+                self._bagian("halaman", kali(pinggang, taruh(0, -46, 0, math.cos(balik * math.pi), 1)))
+        elif kerja == "musik" and pose == "duduk":
+            self._bagian("pangku", pinggang)
         # muka: raut, kedip, dan mulut bergeser bersama arah tolehnya
         self._bagian("wajah", leher)
         lx, ly = d["lihat"]
@@ -518,6 +784,18 @@ class KanvasChibi:
         else:
             self._bagian("mulut_tidur" if d["tidur"] else "mulut_" + raut, kali(leher, taruh(dx * 1.15, -32 + ly)))
         self._bagian("poni", leher, lentur=(d["rambut"] * .3, -80., 45.), toleh=(depan * .6, 60., 84., -180.))
+        if kerja == "teh":
+            self._bagian("cangkir", kali(pinggang, taruh(0, -34 * d["minum"], 0, ada, ada)))
+            if d["minum"] < .1:
+                self._bagian("uap", kali(pinggang, taruh(3 * math.sin(w * 2), -66 - 5 * math.sin(w * 1.3), 0, ada, ada)))
+        elif kerja == "musik":
+            self._bagian("kuping", kali(leher, taruh(0, 0, 0, 2 - ada, 2 - ada)))
+            for i in (0, 1):
+                u = (w * .45 + i * .5) % 1              # nadanya melayang naik lalu mengecil
+                besar = ada * math.sin(math.pi * u) ** .5 * 1.25
+                self._bagian("nada", kali(leher, taruh((1 - 2 * i) * (128 + 10 * math.sin(w * 3 + i)), -110 - 90 * u, .2 * math.sin(w * 3 + i), besar, besar)))
+        if pose == "meja":
+            self._bagian("cangkir_meja", kali(dunia, taruh(200, LANTAI)))
         if d["bintang"] is not None:        # berputar mengelilingi kepala; yang di belakang tidak digambar
             for i in range(3):
                 u = d["bintang"] + i * 2.094
@@ -525,6 +803,9 @@ class KanvasChibi:
                     self._bagian("bintang", kali(leher, taruh(118 * math.cos(u), -196 + 24 * math.sin(u), u, .8 + .25 * math.sin(u), .8 + .25 * math.sin(u))))
         if pose == "rebah":
             self._bagian("lengan_rebah", kali(dunia, taruh(200, LANTAI)))
+        self.halus.scissor = None
+        for x, y, a, besar in d["genggam"]:     # y ke atas di layar, jadi putarannya dibalik
+            self._bagian("genggam", kali((s, 0, 0, -s, self.ukuran[0] / 2 + x, d["pijak"] + y), taruh(0, 0, a, besar, besar)))
         self.lapis.use()
         self.v2.render()
         self.gl.copy_framebuffer(self.fbo, self.halus)

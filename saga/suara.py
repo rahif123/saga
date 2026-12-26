@@ -18,7 +18,9 @@ from .otak import AKAR, JEPANG
 
 ALAMAT = "https://api.elevenlabs.io"
 MENIPIS = 400           # sisa kredit saat mesin cadangan mulai disiapkan
-LIBUR = 3600            # jatah habis: coba ElevenLabs lagi tiap sekian detik
+LIBUR = 3600            # jatah habis: periksa ElevenLabs lagi tiap sekian detik
+CUKUP = 120             # sisa kredit di bawah ini tidak cukup untuk satu jawaban utuh, jadi suaranya diganti sebelum mulai bicara
+TUNGGU = 50             # detik; mesinnya butuh sekitar 30 detik untuk menyala. Paling lama menunggu mesin cadangan menyala, supaya suaranya tetap sama
 # Arahan akting untuk tiap ekspresi, dibaca model suara dan tidak diucapkan.
 ARAHAN = {"kesal": "[annoyed]", "malu": "[flustered]", "senyum": "[playfully]", "tertawa": "[laughs]", "kaget": "[surprised]",
           "khawatir": "[gently]", "ngantuk": "[sleepily]"}
@@ -29,6 +31,9 @@ GUMAM = [("んー……。", "Hmm..."), ("えっとね……。", "Gini, ya...")
 
 # Reaksi seketika saat disentuh: (ucapan, subtitle, ekspresi). Direkam sekali juga, jadi tidak menunggu Claude.
 SERUAN = {
+    "bangun": [("ん……もう朝？　……べ、別に、待ってたわけじゃないから。", "Hm... udah pagi? ...B-bukannya aku nungguin kamu, ya.", "ngantuk"),
+               ("あ、来たのね。……遅いじゃない。", "Oh, kamu datang. ...Lama banget.", "malu"),
+               ("ふわぁ……急に起こさないでよ、もう。", "Hoaam... jangan bangunin aku mendadak, dong.", "ngantuk")],
     "elus": [("ちょっ……な、なに撫でてるのよ。", "H-hei... ngapain ngelus-ngelus!", "malu"),
              ("べ、別に嬉しくなんかないから。", "B-bukannya aku senang, ya.", "malu"),
              ("も、もうちょっとだけなら……。", "K-kalau sebentar lagi sih... boleh.", "malu")],
@@ -37,6 +42,8 @@ SERUAN = {
     "pusing": [("目が、回る……。", "Kepalaku... muter-muter...", "khawatir"), ("投げないでよ、ばか！", "Jangan dilempar, dong!", "kesal")],
     "nyanyi": [("な、なによ、聴いてたの？", "A-apa? Kamu dengerin?!", "malu"), ("べ、別に練習してたわけじゃないから。", "B-bukannya aku latihan, ya.", "malu"),
                ("ふふん、うまいでしょ。", "Hehe. Bagus, kan?", "senyum")],
+    "tolak": [("今さら撫でても、許さないんだから。", "Baru sekarang ngelus? Belum kumaafin.", "kesal"), ("さわらないで。まだ怒ってるの。", "Jangan pegang. Aku masih marah.", "kesal")],
+    "intip": [("ひゃっ、見つかった！", "Hyaa, ketahuan!", "kaget"), ("み、見てないわよ！", "A-aku nggak ngintip, kok!", "malu")],
     "jatuh": [("きゃっ！", "Kyaa!", "kaget"), ("ちょっと、動かさないで！", "Hei, jendelanya jangan digeser!", "kesal")],
 }
 
@@ -80,6 +87,9 @@ class Suara:
         self.pemanas = None
         self.jatah = asyncio.Semaphore(2)   # paket gratis: paling banyak 2 suara sekaligus
         self.libur_sampai = 0   # jatah habis atau kunci ditolak: jangan mencoba dulu
+        self.habis = False      # jatahnya habis, dan belum terbukti terisi lagi
+        self.pemeriksa = None
+        self.diperiksa = asyncio.Event()        # sumber suaranya sudah ditentukan
         self.sisa = None        # kredit ElevenLabs, None bila tidak diketahui
         self.aivis = Aivis(setelan.get("suara_aivis", ""), setelan.get("aivis_exe", ""))
         self.cadangan = None    # tugas penyalaan mesin cadangan
@@ -88,28 +98,44 @@ class Suara:
 
     @property
     def utama(self):
-        return bool(self.kunci and self.id and time.monotonic() >= self.libur_sampai)
+        return bool(self.kunci and self.id and not self.habis and time.monotonic() >= self.libur_sampai)
 
     @property
     def sumber(self):
-        return "elevenlabs" if self.utama else "aivis" if self.aivis.siap else "edge"
+        menyala = self.cadangan is not None and not self.cadangan.done()       # sebentar lagi siap, dan rekamannya sudah ada
+        return "elevenlabs" if self.utama else "aivis" if self.aivis.siap or menyala and self.gumam.get("aivis") else "edge"
 
     async def mulai(self):
         """Saat server menyala: periksa jatah, lalu siapkan gumaman dan (bila perlu) mesin cadangan."""
+        await self.rekam_semua("aivis", hanya_cache=True)
         if self.utama:
-            try:
-                async with self._sesi().get(f"{self.alamat}/v1/user/subscription", headers={"xi-api-key": self.kunci},
-                                            timeout=aiohttp.ClientTimeout(total=8)) as r:
-                    r.raise_for_status()
-                    d = await r.json()
-                    self.sisa = d["character_limit"] - d["character_count"]
-                    print(f"[suara] sisa jatah ElevenLabs: {self.sisa} kredit")
-            except (aiohttp.ClientError, asyncio.TimeoutError, KeyError) as e:
-                print(f"[suara] sisa jatah tidak terbaca ({type(e).__name__}), mesin cadangan disiapkan")
+            await self.periksa_jatah()
         if self.sisa is None or self.sisa < MENIPIS:
             self.siapkan_cadangan()
+        self.diperiksa.set()
         if self.utama:
             await self.rekam_semua("elevenlabs")
+
+    async def periksa_jatah(self):
+        try:
+            async with self._sesi().get(f"{self.alamat}/v1/user/subscription", headers={"xi-api-key": self.kunci},
+                                        timeout=aiohttp.ClientTimeout(total=8)) as r:
+                r.raise_for_status()
+                d = await r.json()
+                self.sisa = d["character_limit"] - d["character_count"]
+                self.habis = self.sisa < CUKUP
+                print(f"[suara] sisa jatah ElevenLabs: {self.sisa} kredit")
+        except (aiohttp.ClientError, asyncio.TimeoutError, KeyError) as e:
+            print(f"[suara] sisa jatah tidak terbaca ({type(e).__name__}), mesin cadangan disiapkan")
+        if self.habis:
+            self.libur_sampai = time.monotonic() + LIBUR
+
+    async def _tunggu_cadangan(self):
+        """Mesin cadangan sedang menyala: lebih baik telat sedikit daripada suaranya berganti orang."""
+        batas = time.monotonic() + TUNGGU
+        while not self.aivis.siap and self.cadangan and not self.cadangan.done() and time.monotonic() < batas:
+            await asyncio.sleep(.1)
+        return self.aivis.siap
 
     def siapkan_cadangan(self):
         if not self.aivis.siap and (self.cadangan is None or self.cadangan.done()):
@@ -132,6 +158,8 @@ class Suara:
         """Buka sambungan selagi Claude masih berpikir, supaya kalimat pertama tidak menunggu TLS."""
         if self.utama and (self.pemanas is None or self.pemanas.done()):
             self.pemanas = asyncio.create_task(self._hangatkan())
+        elif self.habis and time.monotonic() >= self.libur_sampai and (self.pemeriksa is None or self.pemeriksa.done()):
+            self.pemeriksa = asyncio.create_task(self.periksa_jatah())      # mungkin sudah terisi lagi; suaranya baru kembali kalau terbukti
 
     async def _hangatkan(self):
         try:
@@ -141,21 +169,23 @@ class Suara:
             pass                # hanya pemanasan; galat sungguhan muncul saat bicara
 
     async def tutup(self):
-        if self.pemanas:
-            self.pemanas.cancel()
+        for tugas in (self.pemanas, self.pemeriksa):
+            if tugas:
+                tugas.cancel()
         if self.cadangan:
             self.cadangan.cancel()
         await self.aivis.tutup()
         if self.sesi:
             await self.sesi.close()
 
-    async def rekam_semua(self, sumber):
-        self.gumam[sumber] = await self.rekam_gumam(sumber=sumber)
+    async def rekam_semua(self, sumber, hanya_cache=False):
+        self.gumam[sumber] = await self.rekam_gumam(sumber=sumber, hanya_cache=hanya_cache)
         for apa, daftar in SERUAN.items():
-            jadi = await self.rekam_gumam(sumber=sumber, daftar=daftar)
-            self.seruan.setdefault(sumber, {})[apa] = [(u, t, e, mp3) for (u, t, e), (_, _, mp3) in zip(daftar, jadi)]
+            jadi = await self.rekam_gumam(sumber=sumber, daftar=daftar, hanya_cache=hanya_cache)
+            raut = {u: e for u, _, e in daftar}
+            self.seruan.setdefault(sumber, {})[apa] = [(u, t, raut[u], mp3) for u, t, mp3 in jadi]
 
-    async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs", daftar=GUMAM):
+    async def rekam_gumam(self, folder=AKAR / ".cache-suara", sumber="elevenlabs", daftar=GUMAM, hanya_cache=False):
         """[(ucapan, subtitle, audio)] dari cache; yang belum ada dibuat sekali saja."""
         hasil = []
         for ucapan, subtitle, *ekspresi in daftar:
@@ -165,6 +195,8 @@ class Suara:
             berkas = folder / (hashlib.sha256(sidik.encode()).hexdigest()[:20] + ".mp3")
             try:
                 if not berkas.exists():
+                    if hanya_cache:
+                        continue
                     if sumber == "aivis":
                         mp3 = await self.aivis.ucapkan(ucapan, ekspresi)
                     else:
@@ -191,11 +223,18 @@ class Suara:
                 self.siapkan_cadangan()
         else:
             self.siapkan_cadangan()
-        if self.aivis.siap and JEPANG.search(teks):
+        for coba in (1, 2) if JEPANG.search(teks) else ():
+            if not await self._tunggu_cadangan():
+                break
             try:
                 return await self.aivis.ucapkan(teks, ekspresi)
+            except aiohttp.ClientConnectionError as e:      # mesinnya mati di luar kendali kita: nyalakan lagi, lalu ulangi
+                print(f"[suara] AivisSpeech mati ({type(e).__name__}), dinyalakan lagi")
+                self.aivis.gaya = None
+                self.siapkan_cadangan()
             except Exception as e:
                 print(f"[suara] AivisSpeech gagal, pakai suara Edge: {type(e).__name__}: {e}")
+                break
         try:
             return await asyncio.wait_for(self._edge(teks), 12) or None
         except Exception as e:
@@ -213,11 +252,14 @@ class Suara:
                 pesan = (await r.text())[:200]
                 if r.status in (401, 402, 403) or "quota" in pesan:
                     self.libur_sampai, self.sisa = time.monotonic() + LIBUR, 0
+                    self.habis = True
                 raise RuntimeError(f"{r.status} {pesan}")
             if self.sisa is not None:
                 self.sisa -= int(r.headers.get("character-cost", 0))
                 if self.sisa < MENIPIS:
                     self.siapkan_cadangan()
+                if self.sisa < CUKUP and self.aivis.siap:
+                    self.habis, self.libur_sampai = True, time.monotonic() + LIBUR
             return await r.read() or None
 
     async def _edge(self, teks):

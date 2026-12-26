@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta
 import json
+import math
 import random
 import tempfile
 import time
@@ -8,12 +9,13 @@ import unittest
 from unittest import mock
 from pathlib import Path
 
+import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
 from saga import awal, chibi, lagu, pantau, pojok, server, telinga
 from saga.harian import MINTA, Harian, sebut_lama
-from saga.jendela import tepi_tampak
+from saga.jendela import sisi_tampak, tepi_tampak
 from saga.sentuh import Sentuhan
 from saga.ingatan import Ingatan, baca_waktu, tanpa_perintah, usulan
 from saga.niat import Niat
@@ -229,6 +231,71 @@ class SuaraElevenLabs(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await s.ucapkan("Dasar.", "kesal"), b"edge")      # Aivis hanya bisa bahasa Jepang
         s.libur_sampai = 0
         self.assertEqual(s.sumber, "elevenlabs")                            # jatah terisi: kembali ke suara utama
+
+    async def test_mesin_cadangan_mati_dinyalakan_lagi_suaranya_tetap(self):
+        s = Suara({**baca_setelan(), "suara_elevenlabs": ""})
+        s.aivis.gaya, dipakai = 7, []
+
+        async def ucapkan(teks, ekspresi):
+            dipakai.append(s.aivis.gaya)
+            if len(dipakai) == 1:
+                raise aiohttp.ClientConnectionError("mesinnya mati")
+            return b"kanon"
+
+        async def nyalakan():
+            await asyncio.sleep(.2)
+            s.aivis.gaya = 8
+            return True
+
+        async def edge(teks):
+            self.fail("suaranya berganti orang")
+
+        async def rekam(sumber):
+            pass
+        s.aivis.ucapkan, s.aivis.nyalakan, s._edge, s.rekam_semua = ucapkan, nyalakan, edge, rekam
+        self.assertEqual(await asyncio.gather(s.ucapkan("ばか。"), s.ucapkan("もう。")), [b"kanon"] * 2)
+        self.assertEqual(dipakai[0], 7)
+
+    async def test_sapaan_bangun_tidak_menunggu_mesin(self):
+        t, kabar, dijawab = Tsumii({**baca_setelan(), "suara_elevenlabs": ""}), [], []
+
+        async def siarkan(d):
+            kabar.append(d)
+        t.siarkan, t.mulai_bicara = siarkan, lambda *a, **k: dijawab.append(a)
+        t.suara.diperiksa.set()
+        await t.sapa(server.BANGUN)             # belum ada rekaman: Claude yang menyapa
+        self.assertEqual(len(dijawab), 1)
+        t.suara.cadangan = asyncio.create_task(asyncio.sleep(9))
+        t.suara.gumam["aivis"], t.suara.seruan["aivis"] = [("ん", "Hm", b"g")], {"bangun": [("おはよう", "Pagi", "malu", b"rekaman")]}
+        self.assertEqual(t.suara.sumber, "aivis")
+        await t.sapa(server.BANGUN)
+        self.assertEqual(len(dijawab), 1)
+        self.assertTrue(kabar[0]["audio"])
+        t.suara.cadangan.cancel()
+
+    async def test_jatah_habis_tidak_dicoba_lagi_sebelum_terisi(self):
+        """Kalau dicoba begitu saja, gumamannya memakai suara lama lalu jawabannya suara lain."""
+        sisa = [50]
+
+        async def langganan(_):
+            return web.json_response({"character_limit": 10000, "character_count": 10000 - sisa[0]})
+        app = web.Application()
+        app.router.add_get("/v1/user/subscription", langganan)
+        async with TestServer(app) as peladen:
+            s = Suara({**baca_setelan(), "suara_elevenlabs": "x"}, str(peladen.make_url("")).rstrip("/"))
+            s.kunci, s.aivis.gaya = "uji", 7
+            await s.periksa_jatah()
+            self.assertEqual(s.sumber, "aivis")
+            s.libur_sampai = 0                  # sejam kemudian, belum terisi
+            s.siapkan()
+            await s.pemeriksa
+            self.assertEqual(s.sumber, "aivis")
+            sisa[0], s.libur_sampai = 9000, 0
+            s.siapkan()
+            self.assertEqual(s.sumber, "aivis")
+            await s.pemeriksa
+            self.assertEqual(s.sumber, "elevenlabs")
+            await s.sesi.close()
 
     async def test_cadangan_disiapkan_saat_menipis(self):
         s, panggil = Suara({"suara_elevenlabs": "v1"}), []
@@ -660,7 +727,7 @@ class UjiChibi(unittest.TestCase):
         g, pernah = chibi.GerakChibi((100, 1800), .9, 500, random.Random(2)), set()
         jauh = [g.x, g.x]
         for _ in self.jalankan(g, 600):
-            self.assertTrue(100 <= g.x <= 1800)
+            self.assertTrue(100 <= g.x <= 1800 or g.keadaan == "intip")         # hanya boleh melewati tepi layar untuk bersembunyi
             pernah.add(g.keadaan)
             jauh = [min(jauh[0], g.x), max(jauh[1], g.x)]
         self.assertLessEqual({"diam", "jalan", "lari", "duduk", "rebah"}, pernah)
@@ -802,9 +869,16 @@ class UjiChibi(unittest.TestCase):
         g = chibi.GerakChibi((0, 1900), .6, 900, random.Random(1))
         g.kursor = 850
         g.goda()
+        g.kabur()
         d = list(self.jalankan(g, 2))[-1]
         self.assertEqual(d["raut"], "kesal")
         self.assertGreater(g.x, 1150)
+        ulah = set()
+        for i in range(30):                     # caranya ngambek tidak selalu sama
+            g = chibi.GerakChibi((0, 1900), .6, 900, random.Random(i))
+            g.goda()
+            ulah.add("sembunyi" if g.tempat else g.keadaan)
+        self.assertLessEqual({"sembunyi", "lari", "diam"}, ulah)
         g = chibi.GerakChibi((0, 1900), .6, 900, random.Random(1))
         g.tetap = True                          # sudah disuruh diam di tempat: ngambek, tapi tidak pergi
         g.goda()
@@ -819,6 +893,134 @@ class UjiChibi(unittest.TestCase):
         self.assertLess(g.x, 960)
 
 
+class Bermain(unittest.TestCase):
+    """Mengintip, memanjat, bergelantungan, kegiatan, dan suasana hati."""
+
+    def buat(self, x=900, benih=1):
+        g = chibi.GerakChibi((0, 1900), .6, x, random.Random(benih))
+        g.langit, g.kursor = 1000, -900
+        return g
+
+    def sampai(self, g, syarat, detik=40):
+        for _ in range(int(detik * 60)):
+            d = g.langkah(1 / 60)
+            if syarat():
+                return d
+        self.fail(f"tidak pernah tercapai; terakhir {g.keadaan} {g.tahap}")
+
+    def test_mengintip_dari_balik_taskbar_lalu_kabur_dari_kursor(self):
+        g = self.buat()
+        g.bersembunyi(("atas", None, 0, 0.))
+        self.sampai(g, lambda: g.tahap == "intip" and abs(g.geseran - chibi.LINTANG["intip"]) < 5)
+        d = g.langkah(1 / 60)
+        self.assertEqual(d["klip"][0], 0)
+        self.assertEqual(len(d["genggam"]), 2)
+        self.assertAlmostEqual(g.z + d["klip"][1], 0, places=3)     # yang di bawah garis taskbar tidak digambar
+        g.kursor, g.kursor_z = g.x, 40
+        for _ in range(40):
+            g.langkah(1 / 60)
+        self.assertLess(g.z, -chibi.TINGGI * g.skala * .95)         # menghilang dalam 0,7 detik
+        self.assertEqual(g.kejadian_baru(), ["intip"])
+        g.kursor = -900
+        self.sampai(g, lambda: g.keadaan != "intip", 90)
+        self.assertGreaterEqual(g.z, 0)
+
+    def test_kalau_sayang_dia_keluar_menyambut(self):
+        g = self.buat()
+        g.hati = .8
+        g.bersembunyi(("atas", None, 0, 0.))
+        self.sampai(g, lambda: g.tahap == "intip" and abs(g.geseran - chibi.LINTANG["intip"]) < 5)
+        g.kursor, g.kursor_z = g.x, 40
+        self.sampai(g, lambda: g.keadaan == "diam", 5)
+        self.assertEqual(g.nama, "senyum")
+
+    def test_mengintip_dari_samping_jendela_yang_bergeser_lalu_hilang(self):
+        g = self.buat(300)
+        g.sisi = ((9, -1, 1200),)
+        g.bersembunyi(("samping", 9, -1, 1200))
+        d = self.sampai(g, lambda: g.keadaan == "intip" and g.tahap == "intip" and abs(g.geseran - chibi.BUJUR["intip"]) < 4)
+        self.assertEqual(d["klip"][0], -1)
+        g.sisi = ((9, -1, 1210),)
+        d = g.langkah(1 / 60)
+        self.assertAlmostEqual(g.x + d["klip"][1], 1210)
+        g.sisi = ()
+        d = g.langkah(1 / 60)
+        self.assertEqual((g.keadaan, d["klip"]), ("diam", None))
+
+    def test_memanjat_tepi_layar_lalu_bergelantungan_dan_turun(self):
+        g = self.buat(1700)
+        g.panjat(1)
+        self.sampai(g, lambda: g.keadaan == "gelantung")
+        self.assertGreater(g.z, 240)
+        self.assertLess(g.z, 600)
+        self.assertTrue(g.langkah(1 / 60)["genggam"])
+        self.sampai(g, lambda: g.keadaan == "diam" and g.z == 0, 20)
+
+    def test_bergelantungan_di_tepi_jendela(self):
+        g = self.buat()
+        g.atap = ((7, 700, 1200, 300),)
+        g.alas, g.z = g.atap[0], 300.
+        g.gantung()
+        for _ in range(60):
+            g.langkah(1 / 60)
+        self.assertAlmostEqual(g.z, 300 - chibi.GENGGAM * .6, delta=2)
+        g.perbarui_atap(())                     # jendelanya ditutup
+        self.assertEqual(g.kejadian_baru(), ["jatuh"])
+        self.sampai(g, lambda: g.z == 0, 5)
+
+    def test_semua_kegiatan_dilakukan_dan_tidak_berulang(self):
+        g, urut = self.buat(), []
+        for _ in range(40):
+            g.ganti("diam")
+            g.ganti("duduk")
+            urut.append(g.kegiatan)
+        self.assertEqual(set(urut), set(chibi.KEGIATAN["duduk"]))
+        self.assertTrue(all(a != b for a, b in zip(urut, urut[1:])))
+
+    def test_ditinggal_mencari_pojok_yang_nyaman(self):
+        for benih in range(8):
+            g = self.buat(1200, benih)
+            g.ditinggal = True
+            self.sampai(g, lambda: g.keadaan in ("duduk", "rebah", "meja"), 30)
+            self.assertGreater(g.x, 1880)
+
+    def test_suasana_hati_mengubah_tanggapan_lalu_mereda(self):
+        g, gaya = self.buat(), []
+        for _ in range(3):
+            g.goda()
+        self.assertEqual(g.suasana, "sebal")
+        for _ in range(12):
+            gaya.append(g.mulai_dielus())
+        self.assertEqual(g.suasana, "senang")   # lama-lama luluh
+        self.assertIn("tolak", gaya[:3])
+        self.assertNotIn("tolak", gaya[5:])
+        self.assertTrue(all(a != b for a, b in zip(gaya, gaya[1:])))
+        for _ in range(int(3600 / .05)):
+            g.hati *= math.exp(-.05 / chibi.PUDAR)
+        self.assertEqual(g.suasana, "biasa")
+
+    def test_lama_sekali_tidak_pernah_tersangkut(self):
+        pernah = set()
+        for benih in range(6):
+            g = self.buat(900, benih)
+            for i in range(60 * 60 * 6):
+                if i % 600 == 0:
+                    ada = i // 600 % 3
+                    g.sisi = ((5, -1, 1100),) if ada else ()
+                    g.perbarui_atap(((5, 1100, 1700, 420),) if ada == 1 else ())
+                    g.hati = (i // 6000 % 3 - 1) * .7
+                    g.ditinggal, g.sibuk = i // 600 % 11 == 5, i // 600 % 7 == 3
+                    g.kursor, g.kursor_z = g.acak.uniform(0, 1900), g.acak.uniform(0, 900)
+                g.langkah(1 / 60)
+                pernah.add(g.keadaan)
+                self.assertTrue(-160 < g.x < 2060 and -300 < g.z < 1000, (g.keadaan, g.x, g.z))
+        self.assertLessEqual({*chibi.LAMA, "intip", "panjat", "gelantung", "loncat"}, pernah)
+
+    def test_barang_ada_gambarnya(self):
+        for nama in ("buku", "halaman", "cangkir", "uap", "pangku", "kuping", "nada", "meja", "cangkir_meja", "lengan_meja", "genggam", "kucing"):
+            self.assertIn(nama, chibi.BAGIAN)
+
+
 class Pijakan(unittest.TestCase):
     AREA = (0, 0, 1920, 1020)
 
@@ -831,6 +1033,14 @@ class Pijakan(unittest.TestCase):
         self.assertEqual(tepi_tampak([rendah, sempit, penuh], self.AREA, 200), [])
         self.assertEqual(tepi_tampak([penuh, (4, True, (300, 400, 900, 800))], self.AREA, 200), [])        # tertutup jendela penuh
         self.assertEqual(tepi_tampak([(5, False, (300, 400, 900, 800))], self.AREA, 200), [])
+
+
+    def test_sisi_untuk_mengintip(self):
+        penuh, lega = (1, True, (0, 0, 1920, 1020)), (2, True, (500, 200, 1300, 1018))
+        self.assertEqual(sisi_tampak([lega, penuh], self.AREA, 200), [(2, -1, 500), (2, 1, 1300)])
+        self.assertEqual(sisi_tampak([penuh, lega], self.AREA, 200), [])                      # tertutup jendela penuh
+        self.assertEqual(sisi_tampak([(3, True, (1250, 600, 1500, 950)), lega], self.AREA, 200), [(2, -1, 500)])     # sisi kanannya tertutup
+        self.assertEqual(sisi_tampak([(4, True, (500, 200, 1300, 800))], self.AREA, 200), [])                         # melayang di atas lantai
 
 
 class SentuhanUji(unittest.TestCase):

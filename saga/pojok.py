@@ -456,7 +456,7 @@ class Pojok:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except (AttributeError, OSError):
             pass
-        self.ingat = {"x": 1.0, "ukuran": "Sedang", "bentuk": "besar", "ukuran_chibi": "Sedang", "tetap": False}
+        self.ingat = {"x": 1.0, "ukuran": "Sedang", "bentuk": "besar", "ukuran_chibi": "Sedang", "tetap": False, "hati": 0.0}
         try:
             self.ingat.update(json.loads(INGAT.read_text("utf-8")))
         except (OSError, ValueError):
@@ -540,6 +540,9 @@ class Pojok:
         if self.chibi:
             g, m = self.gerak, self.lebar / 2
             g.lantai, g.x, g.tetap = (a + m, b + m), self.x + m, self.ingat["tetap"]
+            g.langit, g.hati, g.tempat = self.area[3] - self.area[1], jepit(float(self.ingat["hati"]), -1, 1), None
+            if g.keadaan == "intip":
+                g.ganti("diam")
 
     def ganti_bentuk(self):
         self.ingat["bentuk"] = "besar" if self.chibi else "chibi"
@@ -605,16 +608,20 @@ class Pojok:
     def rasakan(self, t, x, y):
         """Elusan di kepala, dan kejadian yang menimpa badannya."""
         g, s = self.gerak, self.sentuhan
+        lama = s.dielus
         mulai = s.kursor(t, not self.seret and not self.menu_buka and not self.tersembunyi and self.di_kepala(x, y), x)
         if mulai or s.dielus and t - self.elus_lalu > 9:
             self.elus_lalu = t
-            g.ekspresi("malu", not self.chibi)
+            tolak = self.chibi and g.mulai_dielus() == "tolak"
+            g.ekspresi("kesal" if tolak else "malu", not self.chibi)
             self.akar.after(1800, lambda: self.kini or self.gerak.ekspresi("netral"))
-            self.s.kirim(jenis="sentuh", apa="elus")
+            self.s.kirim(jenis="sentuh", apa="tolak" if tolak else "elus", suasana=g.suasana if self.chibi else None)
         if self.chibi:
             g.dielus = s.dielus
-            while g.kejadian:
-                self.s.kirim(jenis="sentuh", apa=g.kejadian.pop(0))
+            for apa in g.kejadian_baru():
+                self.s.kirim(jenis="sentuh", apa=apa)
+            if lama and not s.dielus and g.suasana == "senang":
+                g.ekspresi("senyum", True)                          # elusannya selesai, dan dia menyukainya
 
     def ikuti_jendela(self, t, dt):
         """Cari tepi jendela yang bisa dipijak, dan ikut bergerak bersama jendela yang sedang dipijak."""
@@ -628,9 +635,11 @@ class Pojok:
             else:
                 dx = k[0] - lama[0] if k[2] != lama[2] else 0       # yang berubah hanya lebarnya: dia diam saja
                 g.ikut(dx, lama[1] - k[1], dt)
-        if t - self.cek_atap > (.12 if g.alas or g.keadaan in ("jatuh", "loncat") else .7):
+        if t - self.cek_atap > (.12 if g.alas or g.tempat or g.keadaan in ("jatuh", "loncat") else .7):
             self.cek_atap = t
-            g.perbarui_atap(jendela.tepi_tampak(jendela.daftar(), self.area, self.badan))
+            terbuka = jendela.daftar()
+            g.sisi = jendela.sisi_tampak(terbuka, self.area, self.badan)
+            g.perbarui_atap(jendela.tepi_tampak(terbuka, self.area, self.badan))
 
     def tutup_kotak(self):
         if self.kotak:
@@ -656,7 +665,7 @@ class Pojok:
                 self.gerak.goda()
             else:
                 self.gerak.ekspresi("kesal", True)
-            self.s.kirim(jenis="sentuh", apa="goda")
+            self.s.kirim(jenis="sentuh", apa="goda", suasana=self.gerak.suasana if self.chibi else None)
         elif self.kini or self.antre:
             self.henti()
             self.s.kirim(jenis="potong")
@@ -952,6 +961,7 @@ class Pojok:
                 self.gerak.ekspresi("kaget", True)
                 self.akar.after(1200, lambda: self.kini or self.gerak.ekspresi("netral"))
             self.gerak.mau_tidur = diam > 180 and not self.gerak.sibuk
+            self.gerak.ditinggal = diam > 75
             sembunyi = layar_penuh()
             if sembunyi != self.tersembunyi:
                 self.tersembunyi = sembunyi
@@ -959,7 +969,7 @@ class Pojok:
         m = wintypes.POINT()
         U.GetCursorPos(ctypes.byref(m))
         mx, my = self.x + self.lebar * .47, self.area[3] - self.badan * .43
-        self.gerak.kursor = m.x
+        self.gerak.kursor, self.gerak.kursor_z = m.x, self.area[3] - m.y
         self.rasakan(t, m.x, m.y)
         if self.chibi and not self.tersembunyi:
             self.ikuti_jendela(t, dt)
@@ -973,7 +983,7 @@ class Pojok:
         if self.chibi:
             a, b = self.batas()
             self.x = int(g.x - self.lebar / 2)
-            self.ingat["x"] = jepit((self.x - a) / max(1, b - a), 0, 1)
+            self.ingat["x"], self.ingat["hati"] = jepit((self.x - a) / max(1, b - a), 0, 1), round(g.hati, 3)
             g.tetap = self.ingat["tetap"] or bool(self.fokus)       # selama sesi fokus dia ikut duduk tenang
             sempit = self.area[3] - self.area[1] - g.z < self.badan + 130        # di atas kepalanya tidak ada tempat untuk balon
             self.pijak = pose["pijak"] = self.tinggi - self.badan - 8 if sempit else self.bawah
@@ -983,7 +993,7 @@ class Pojok:
             self.kanvas.gambar(pose, self.lembar.memori)
             self.lembar.tempel(self.hwnd, letak)
         jarak = 250 if self.tersembunyi and not self.antre else 66 if g.mau_tidur else 30
-        if self.chibi and jarak == 30 and (g.keadaan in ("jalan", "lari", "diseret") or g.di_udara or g.goyah > 1):
+        if self.chibi and jarak == 30 and (g.keadaan in ("jalan", "lari", "diseret", "intip", "panjat", "gantung", "gelantung") or g.di_udara or g.goyah > 1):
             jarak = 16                                              # berpindah tempat butuh gambar lebih rapat supaya mulus
         self.akar.after(max(1, jarak - int((time.perf_counter() - t) * 1000)), self.detak)
 
