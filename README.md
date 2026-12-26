@@ -6,7 +6,7 @@ Tsumii adalah teman virtual tsundere untuk Windows. Dia melihat jendela yang sed
 
 [![Tsumii menegur karena menonton video saat seharusnya ngoding](media/tsumii-sampul.jpg)](media/tsumii.mp4)
 
-**[Tonton videonya (54 detik, bersuara)](media/tsumii.mp4).** Layar dan dialog di video ditulis untuk demo; badan, gerak, balon, dan mulutnya digambar kode yang sama dengan aplikasinya.
+**[Tonton videonya (80 detik, bersuara)](media/tsumii.mp4).** Layar dan dialog di video ditulis untuk demo; badan, gerak, balon, dan mulutnya digambar kode yang sama dengan aplikasinya.
 
 Tsumii karakter orisinal; ilustrasinya dibuat dengan ChatGPT. Seluruh geraknya (kedip, lirikan, alis, bibir, rambut, napas) berasal dari **satu ilustrasi** yang dilenturkan langsung di GPU lewat satu shader, tanpa Live2D. Shader yang sama dipakai badannya di pojok layar (OpenGL) dan halaman demonya (WebGL).
 
@@ -153,3 +153,15 @@ Saringan ini berbasis daftar, jadi tidak sempurna. Tambahkan kata milikmu di `se
 ```
 .venv\Scripts\python -m unittest uji.test_saga
 ```
+
+## Chibi untuk halaman web
+
+`web/chibi.js` adalah gerak chibi yang sama, ditulis ulang untuk browser. Tidak perlu server maupun Claude: kalimatnya sudah direkam di `web/suara` (dibuat `alat/suara_web.py`, suara AivisSpeech 花音).
+
+```js
+import { pasangChibi } from "./chibi.js";
+const tsumii = await pasangChibi({ dasar: "/tsumii/", bahasa: "id", pijakan: () => document.querySelectorAll(".kotak") });
+```
+
+`pijakan` berisi elemen yang boleh dia naiki. Salin `chibi.js`, `chibi.webp`, `chibi.json`, dan folder `suara` ke folder `dasar`. Kalau gerak di `saga/chibi.py` diubah, ubah juga `web/chibi.js`; uji `KembarUji` membandingkan keduanya memakai Node.
+

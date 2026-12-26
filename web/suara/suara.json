@@ -1,0 +1,205 @@
+{
+ "suara": "AivisSpeech: 花音",
+ "kalimat": [
+  {
+   "apa": "sapa",
+   "ja": "だ、誰？……べ、別に、待ってたわけじゃないから。",
+   "id": "S-siapa? ...B-bukannya aku nungguin kamu, ya.",
+   "en": "W-who's there? ...I wasn't waiting for you or anything.",
+   "raut": "kaget",
+   "berkas": "sapa1.mp3"
+  },
+  {
+   "apa": "sapa",
+   "ja": "あ、来たの？ちょっとだけ、遊んであげる。",
+   "id": "Oh, kamu datang? Ya udah, kutemani main sebentar.",
+   "en": "Oh, you came? Fine, I'll play with you for a bit.",
+   "raut": "senyum",
+   "berkas": "sapa2.mp3"
+  },
+  {
+   "apa": "pulang",
+   "ja": "もう終わり？……また来なさいよ。",
+   "id": "Udahan? ...Datang lagi, ya.",
+   "en": "Done already? ...Come back sometime.",
+   "raut": "malu",
+   "berkas": "pulang1.mp3"
+  },
+  {
+   "apa": "elus",
+   "ja": "ちょっ……な、なに撫でてるのよ。",
+   "id": "H-hei... ngapain ngelus-ngelus!",
+   "en": "H-hey... why are you petting me?!",
+   "raut": "malu",
+   "berkas": "elus1.mp3"
+  },
+  {
+   "apa": "elus",
+   "ja": "べ、別に嬉しくなんかないから。",
+   "id": "B-bukannya aku senang, ya.",
+   "en": "I-it's not like I'm happy about it.",
+   "raut": "malu",
+   "berkas": "elus2.mp3"
+  },
+  {
+   "apa": "elus",
+   "ja": "も、もうちょっとだけなら……。",
+   "id": "K-kalau sebentar lagi sih... boleh.",
+   "en": "J-just a little longer is... fine.",
+   "raut": "malu",
+   "berkas": "elus3.mp3"
+  },
+  {
+   "apa": "goda",
+   "ja": "もう、しつこい！",
+   "id": "Iih, usil banget!",
+   "en": "Ugh, you're so persistent!",
+   "raut": "kesal",
+   "berkas": "goda1.mp3"
+  },
+  {
+   "apa": "goda",
+   "ja": "つつかないでってば！",
+   "id": "Dibilang jangan dicolek-colek!",
+   "en": "I said stop poking me!",
+   "raut": "kesal",
+   "berkas": "goda2.mp3"
+  },
+  {
+   "apa": "goda",
+   "ja": "ふん、もう知らない！",
+   "id": "Hmph, terserah deh!",
+   "en": "Hmph, do whatever you want!",
+   "raut": "kesal",
+   "berkas": "goda3.mp3"
+  },
+  {
+   "apa": "pusing",
+   "ja": "目が、回る……。",
+   "id": "Kepalaku... muter-muter...",
+   "en": "Everything's... spinning...",
+   "raut": "khawatir",
+   "berkas": "pusing1.mp3"
+  },
+  {
+   "apa": "pusing",
+   "ja": "投げないでよ、ばか！",
+   "id": "Jangan dilempar, dong!",
+   "en": "Don't throw me, dummy!",
+   "raut": "kesal",
+   "berkas": "pusing2.mp3"
+  },
+  {
+   "apa": "tolak",
+   "ja": "今さら撫でても、許さないんだから。",
+   "id": "Baru sekarang ngelus? Belum kumaafin.",
+   "en": "Petting me now? I still haven't forgiven you.",
+   "raut": "kesal",
+   "berkas": "tolak1.mp3"
+  },
+  {
+   "apa": "tolak",
+   "ja": "さわらないで。まだ怒ってるの。",
+   "id": "Jangan pegang. Aku masih marah.",
+   "en": "Don't touch me. I'm still mad.",
+   "raut": "kesal",
+   "berkas": "tolak2.mp3"
+  },
+  {
+   "apa": "intip",
+   "ja": "ひゃっ、見つかった！",
+   "id": "Hyaa, ketahuan!",
+   "en": "Eek, you found me!",
+   "raut": "kaget",
+   "berkas": "intip1.mp3"
+  },
+  {
+   "apa": "intip",
+   "ja": "み、見てないわよ！",
+   "id": "A-aku nggak ngintip, kok!",
+   "en": "I-I wasn't peeking!",
+   "raut": "malu",
+   "berkas": "intip2.mp3"
+  },
+  {
+   "apa": "jatuh",
+   "ja": "きゃっ！",
+   "id": "Kyaa!",
+   "en": "Kyaa!",
+   "raut": "kaget",
+   "berkas": "jatuh1.mp3"
+  },
+  {
+   "apa": "jatuh",
+   "ja": "ちょっと、動かさないで！",
+   "id": "Hei, jangan digeser-geser!",
+   "en": "Hey, stop moving things around!",
+   "raut": "kesal",
+   "berkas": "jatuh2.mp3"
+  },
+  {
+   "apa": "panggil",
+   "ja": "なに？",
+   "id": "Apa?",
+   "en": "What?",
+   "raut": "netral",
+   "berkas": "panggil1.mp3"
+  },
+  {
+   "apa": "panggil",
+   "ja": "ん、呼んだ？",
+   "id": "Hm, manggil aku?",
+   "en": "Hm, did you call me?",
+   "raut": "kaget",
+   "berkas": "panggil2.mp3"
+  },
+  {
+   "apa": "panggil",
+   "ja": "なによ、聞いてるわよ。",
+   "id": "Apa sih, aku dengerin kok.",
+   "en": "What? I'm listening.",
+   "raut": "senyum",
+   "berkas": "panggil3.mp3"
+  },
+  {
+   "apa": "panggil",
+   "ja": "べ、別に、待ってたわけじゃないから。なに？",
+   "id": "B-bukannya aku nungguin dipanggil. Apa?",
+   "en": "I-I wasn't waiting to be called. What is it?",
+   "raut": "malu",
+   "berkas": "panggil4.mp3"
+  },
+  {
+   "apa": "bola",
+   "ja": "ボール！？……べ、別に遊びたいわけじゃないけど。",
+   "id": "Bola?! ...B-bukannya aku pengen main, ya.",
+   "en": "A ball?! ...N-not that I want to play.",
+   "raut": "senyum",
+   "berkas": "bola1.mp3"
+  },
+  {
+   "apa": "bola",
+   "ja": "ほら、投げて投げて！",
+   "id": "Ayo, lempar, lempar!",
+   "en": "Come on, throw it, throw it!",
+   "raut": "tertawa",
+   "berkas": "bola2.mp3"
+  },
+  {
+   "apa": "bola_selesai",
+   "ja": "はぁ、疲れた……。ちょっとだけ楽しかった。",
+   "id": "Hah, capek... Lumayan seru sih.",
+   "en": "Phew, I'm tired... That was a little fun.",
+   "raut": "malu",
+   "berkas": "bola_selesai1.mp3"
+  },
+  {
+   "apa": "bola_selesai",
+   "ja": "もう走れない……休憩！",
+   "id": "Udah nggak kuat lari... istirahat!",
+   "en": "I can't run anymore... break time!",
+   "raut": "ngantuk",
+   "berkas": "bola_selesai2.mp3"
+  }
+ ]
+}

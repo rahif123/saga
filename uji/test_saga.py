@@ -3,6 +3,8 @@ from datetime import datetime, timedelta
 import json
 import math
 import random
+import shutil
+import subprocess
 import tempfile
 import time
 import types
@@ -1664,6 +1666,112 @@ class BolaUji(unittest.TestCase):
         for _ in range(600):
             g.langkah(1 / 60)
         self.assertAlmostEqual(g.x, 400, delta=1)
+
+
+class AcakTetap:
+    """Pengacak sederhana yang sama persis dengan yang ada di uji/kembar.mjs."""
+    def __init__(self, benih):
+        self.b = benih
+
+    def random(self):
+        self.b = self.b * 48271 % 2147483647
+        return self.b / 2147483647
+
+    def uniform(self, a, b):
+        return a + (b - a) * self.random()
+
+    def choice(self, d):
+        return d[int(self.random() * len(d))]
+
+    def randint(self, a, b):
+        return a + int(self.random() * (b - a + 1))
+
+    def choices(self, d, berat):
+        r = self.random() * sum(berat)
+        for x, b in zip(d, berat):
+            r -= b
+            if r < 0:
+                return [x]
+        return [d[0]]
+
+
+@unittest.skipUnless(shutil.which("node"), "perlu Node.js")
+class KembarUji(unittest.TestCase):
+    """Chibi di halaman web harus bergerak sama persis dengan yang di layar."""
+    LANGKAH = 60 * 300
+
+    def skenario(self, benih):
+        # Pembukanya tetap, supaya bergelantungan dan memanjat pasti ikut diperiksa.
+        r = random.Random(benih)
+        k = {0: [["atap", [[5, 400, 1200, 400]]], ["kursor", [-900, 900]], ["jatuhkan", [600, 0]]], 60: [["gantung", None]], 800: [["atap", []], ["jatuhkan", [50, 0]]], 900: [["panjat", 1]]}
+        for i in range(2100, self.LANGKAH, 420):
+            jendela = [[n, x, x + r.randint(200, 700), r.randint(200, 700)] for n in range(r.randint(0, 3)) for x in [r.randint(0, 1200)]]
+            isi = {"atap": jendela, "sisi": [[9, r.choice((-1, 1)), r.randint(300, 1500)]] * r.randint(0, 1), "kursor": [r.randint(0, 1900), r.randint(0, 900)], "goda": None, "elus": r.random() < .5,
+                   "seret": [r.randint(-50, 1950), r.randint(0, 600)], "jatuhkan": [r.randint(0, 600), r.randint(-1800, 1800)], "sibuk": r.random() < .3, "tidur": r.random() < .2, "ditinggal": r.random() < .3,
+                   "tetap": r.random() < .2, "bola": [r.randint(100, 1800), 300] if r.random() < .5 else None, "ikut": [r.randint(-9, 9), r.randint(-9, 9)], "ekspresi": r.choice(EKSPRESI), "hati": r.uniform(-1, 1), "gantung": None, "panjat": r.choice((-1, 1))}
+            pilih = r.sample(sorted(isi), 2)
+            if "seret" in pilih:                # yang diangkat selalu dilepas lagi
+                k[i + 30] = [["jatuhkan", isi["jatuhkan"]]]
+            k[i] = [[n, isi[n]] for n in pilih]
+        return {"benih": benih * 7 + 1, "langkah": self.LANGKAH, "kejadian": k}
+
+    def di_python(self, d):
+        g, hasil = chibi.GerakChibi((0., 1900.), .5, 700., AcakTetap(d["benih"])), []
+        g.langit = 1000
+        for i in range(d["langkah"]):
+            for n, a in d["kejadian"].get(i, ()):
+                if n == "atap":
+                    g.perbarui_atap([tuple(q) for q in a])
+                elif n == "sisi":
+                    g.sisi = tuple(tuple(q) for q in a)
+                elif n == "kursor":
+                    g.kursor, g.kursor_z = a
+                elif n == "elus":
+                    g.dielus = a
+                    if a:
+                        g.mulai_dielus()
+                elif n == "bola":
+                    g.bola = a and bola.Bola(*a, .5)
+                elif n in ("sibuk", "ditinggal", "tetap", "hati", "tidur"):
+                    setattr(g, "mau_tidur" if n == "tidur" else n, a)
+                elif n == "ekspresi":
+                    g.ekspresi(a, True)
+                elif n == "goda":
+                    g.goda()
+                elif n == "gantung":
+                    if g.alas and g.keadaan != "intip":
+                        g.gantung()
+                elif n == "panjat":
+                    if not g.alas and not g.di_udara and g.keadaan != "intip":
+                        g.panjat(a)
+                else:
+                    getattr(g, n)(*a, *((1 / 60,) if n == "ikut" else ()))
+            if g.bola:
+                g.bola.langkah(1 / 60, -52, 1952, 1000)
+            p = g.langkah(1 / 60)
+            if i % 6 == 0:
+                hasil.append([g.keadaan, g.kegiatan, p["raut"], len(p["genggam"]), g.x, g.z, g.hati, p["hadap"], p["turun"], p["condong"], p["angguk"], p["rambut"], p["gepeng"], p["putar"], p["pejam"],
+                              *(x for q in p["kaki"] for x in q), *p["lengan"], g.bola.x if g.bola else 0])
+            g.kejadian_baru()
+        return hasil
+
+    def test_sama_persis(self):
+        rencana = [self.skenario(n) for n in range(1, 9)]
+        jalan = [subprocess.Popen(["node", "uji/kembar.mjs"], cwd=AKAR, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) for _ in rencana]
+        for p, d in zip(jalan, rencana):
+            p.stdin.write(json.dumps(d))
+            p.stdin.close()
+        terlihat = set()
+        for p, d in zip(jalan, rencana):
+            web = json.loads(p.stdout.read())
+            p.stdout.close()
+            self.assertEqual(p.wait(), 0)
+            for n, (a, b) in enumerate(zip(self.di_python(d), web, strict=True)):
+                terlihat.add(a[0])
+                self.assertEqual(a[:4], b[:4], f"benih {d['benih']}, detik {n / 10}")
+                for x, y in zip(a[4:], b[4:], strict=True):
+                    self.assertAlmostEqual(x, y, delta=1e-3, msg=f"benih {d['benih']}, detik {n / 10}")
+        self.assertEqual(len(terlihat), 14, terlihat)
 
 
 if __name__ == "__main__":
