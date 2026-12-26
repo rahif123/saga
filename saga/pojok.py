@@ -24,10 +24,12 @@ import moderngl
 from PIL import Image, ImageDraw, ImageFont
 
 from . import awal, chibi, jendela
+from .bola import RAIH, SENDIRI, Bola
 from .badan import AKAR, EKSPRESI, TITIK, halus, jepit
 from .lagu import PRIBADI
 from .otak import JEPANG
 from .pantau import lama_diam
+from .permainan import TANGAN
 from .sentuh import Sentuhan
 
 PORT = int(os.environ.get("SAGA_PORT", 8765))
@@ -449,6 +451,71 @@ def fokus_sendiri():
     return pid.value == os.getpid()
 
 
+def jendela_melayang(j):
+    """LAYERED | TOOLWINDOW (tidak di Alt+Tab) | NOACTIVATE (tidak merebut fokus). Kembalikan pegangannya."""
+    j.update_idletasks()
+    h = U.GetParent(j.winfo_id())
+    U.SetWindowLongW(h, -20, U.GetWindowLongW(h, -20) | 0x80000 | 0x80 | 0x8000000)
+    return h
+
+
+class JendelaBola:
+    """Bola di jendela kecilnya sendiri, bisa digenggam dan dilempar dengan mouse."""
+
+    def __init__(self, pojok):
+        self.p, s = pojok, pojok.gerak.skala
+        kiri, atas, kanan, bawah = pojok.area
+        self.bola = Bola(jepit(pojok.gerak.x + 260 * s * (1 if pojok.gerak.x < (kiri + kanan) / 2 else -1), kiri + 60, kanan - 60), (bawah - atas) * .45, s)
+        self.sisi = int(2 * self.bola.jari) + 8
+        self.lembar, self.jejak, self.kunci = Lembar(self.sisi, self.sisi), [], None
+        x, y, l, t, *_ = chibi.BAGIAN["bola"]
+        with Image.open(chibi.LEMBAR) as im:
+            im = im.convert("RGBA")
+            self.gambar = [im.crop((x, y + i * chibi.TINGGI_VERSI, x + l, y + i * chibi.TINGGI_VERSI + t)).resize((self.sisi - 4,) * 2, Image.LANCZOS) for i in range(chibi.VERSI)]
+        self.j = j = tk.Toplevel(pojok.akar)
+        j.withdraw()
+        j.title("Tsumii · bola")
+        j.overrideredirect(True)
+        j.attributes("-topmost", True)
+        j.geometry(f"{self.sisi}x{self.sisi}+0+0")
+        j.configure(cursor="hand2")
+        self.h = jendela_melayang(j)
+        j.bind("<ButtonPress-1>", self.genggam)
+        j.bind("<B1-Motion>", self.genggam)
+        j.bind("<ButtonRelease-1>", self.lepas)
+        j.bind("<Button-3>", lambda _: pojok.simpan_bola())
+        self.tempel(0)
+        j.deiconify()
+        for jeda in (1, 60, 250):
+            pojok.akar.after(jeda, pojok.kembalikan_fokus)
+
+    def genggam(self, e):
+        t = time.perf_counter()
+        self.jejak = [q for q in self.jejak if t - q[0] < .09] + [(t, e.x_root, e.y_root)]
+        self.bola.pegang(jepit(e.x_root, self.p.area[0] + 20, self.p.area[2] - 20), self.p.area[3] - e.y_root - self.bola.jari)
+
+    def lepas(self, _):
+        (t0, x0, y0), (t1, x1, y1) = self.jejak[0], self.jejak[-1]
+        lama, baru = t1 - t0, time.perf_counter() - t1 < .1
+        self.bola.lempar(*((x1 - x0) / lama, (y0 - y1) / lama) if lama > .015 and baru else (0, 0))
+
+    def tempel(self, dt):
+        b, a = self.bola, self.p.area
+        kiri, kanan = self.p.gerak.lantai
+        b.langkah(dt, kiri - RAIH * b.skala, kanan + RAIH * b.skala, a[3] - a[1])
+        kunci = (round(math.degrees(b.putar) / 6) % 60, int(time.perf_counter() * 5) % chibi.VERSI)
+        if kunci != self.kunci:
+            self.kunci = kunci
+            im = Image.new("RGBA", (self.sisi, self.sisi))
+            im.paste(self.gambar[kunci[1]].rotate(-kunci[0] * 6, Image.BICUBIC), (2, 2))
+            ctypes.memmove(self.lembar.memori, im.convert("RGBa").tobytes("raw", "BGRa", 0, -1), self.sisi ** 2 * 4)
+        self.lembar.tempel(self.h, (int(b.x - self.sisi / 2), int(a[3] - b.z - self.sisi)))
+
+    def tutup(self):
+        self.j.destroy()
+        self.lembar.tutup()
+
+
 class Pojok:
     def __init__(self, sambungan=None):
         self.semula = U.GetForegroundWindow()       # sebelum Tk sempat mengambil fokus
@@ -456,7 +523,7 @@ class Pojok:
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except (AttributeError, OSError):
             pass
-        self.ingat = {"x": 1.0, "ukuran": "Sedang", "bentuk": "besar", "ukuran_chibi": "Sedang", "tetap": False, "hati": 0.0}
+        self.ingat = {"x": 1.0, "ukuran": "Sedang", "bentuk": "besar", "ukuran_chibi": "Sedang", "tetap": False, "hati": 0.0, "dipanggil": False}
         try:
             self.ingat.update(json.loads(INGAT.read_text("utf-8")))
         except (OSError, ValueError):
@@ -478,6 +545,8 @@ class Pojok:
         self.berakhir = True
         self.memantau, self.fokus, self.pintasan = True, 0, ""
         self.mik = ""                   # "", menyiapkan, mengunduh, siap, bicara
+        self.mode_mik = "mati"          # mati, panggil (menunggu namanya disebut), atau bebas
+        self.bola = self.suit = None
         self.mik_gagal = self.berbunyi = False
         self.terdengar = ""
         self.kotak = self.buku = self.kanvas = self.lembar = None
@@ -520,10 +589,7 @@ class Pojok:
         self.kanvas = (chibi.KanvasChibi if self.chibi else Kanvas)(self.lebar, self.tinggi, self.badan)
         self.lembar = Lembar(self.lebar, self.tinggi)
         self.letakkan()
-        self.j.update_idletasks()
-        self.hwnd = U.GetParent(self.j.winfo_id())
-        # LAYERED | TOOLWINDOW (tidak di Alt+Tab) | NOACTIVATE (tidak merebut fokus)
-        U.SetWindowLongW(self.hwnd, -20, U.GetWindowLongW(self.hwnd, -20) | 0x80000 | 0x80 | 0x8000000)
+        self.hwnd = jendela_melayang(self.j)
         self.perbarui_lapis(True)
 
     def batas(self):
@@ -545,6 +611,7 @@ class Pojok:
                 g.ganti("diam")
 
     def ganti_bentuk(self):
+        self.simpan_bola(diam=True)
         self.ingat["bentuk"] = "besar" if self.chibi else "chibi"
         if not self.chibi:
             self.ingat["x"] = 1.0 if self.ingat["x"] > .5 else 0.0
@@ -675,16 +742,23 @@ class Pojok:
     def menu(self, e):
         m = tk.Menu(self.akar, tearoff=0, font=("Segoe UI", 10))
         m.add_command(label="Tulis ke Tsumii", command=self.tulis)
-        m.add_command(label="Berhenti mendengarkan" if self.mik else "Dengarkan aku (mik)", accelerator=self.pintasan, command=self.alih_mik)
+        m.add_command(label="Berhenti mendengarkan" if self.mode_mik == "bebas" else "Dengarkan aku (mik)", accelerator=self.pintasan, command=self.alih_mik)
+        m.add_command(label=("✓ " if self.ingat["dipanggil"] else "") + "Menengok kalau dipanggil \"Tsumii\" (mik terus menyala)", command=self.alih_panggil)
         if self.mik_gagal:
             m.add_command(label="Mik lewat jendela Edge", command=lambda: self.s.kirim(jenis="panel"))
         m.add_command(label="Lihat layarku", command=lambda: self.s.kirim(jenis="tanya", teks="Coba lihat layarku. Menurutmu gimana?"))
         m.add_command(label=f"Hentikan fokus (sisa {self.fokus} menit)" if self.fokus else "Temani fokus 25 menit",
                       command=lambda: self.s.kirim(jenis="fokus", menit=0 if self.fokus else 25))
         m.add_command(label="Rangkuman hari ini", command=lambda: self.s.kirim(jenis="rangkuman"))
+        b = tk.Menu(m, tearoff=0, font=("Segoe UI", 10))
+        b.add_command(label="Suit", command=lambda: self.s.kirim(jenis="main", apa="suit"))
+        b.add_command(label="Tebak-tebakan", command=lambda: self.s.kirim(jenis="main", apa="tebak"))
+        b.add_command(label="Simpan bolanya" if self.bola else "Lempar bola", command=self.simpan_bola if self.bola else lambda: self.s.kirim(jenis="main", apa="bola"))
+        m.add_cascade(label="Main bareng", menu=b)
         m.add_command(label="Nyanyi dong", command=lambda: self.s.kirim(jenis="nyanyi"))
         m.add_command(label="Folder lagu pribadi", command=self.buka_lagu)
         m.add_command(label="Ingatan dan pengingat", command=lambda: self.s.kirim(jenis="ingatan"))
+        m.add_command(label="Intip buku hariannya", command=lambda: self.s.kirim(jenis="ingatan", hanya="diari"))
         m.add_separator()
         m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
         m.add_command(label="Jadi ukuran penuh" if self.chibi else "Jadi chibi", command=self.ganti_bentuk)
@@ -718,7 +792,60 @@ class Pojok:
         self.balon, self.balon_sampai = (pesan, "", self.gerak.nama), time.perf_counter() + 5
 
     def alih_mik(self):
-        self.s.kirim(jenis="telinga", nyala=not self.mik)
+        """Tombol mik: dengarkan semuanya, atau kembali ke keadaan semula."""
+        semula = "panggil" if self.ingat["dipanggil"] else "mati"
+        self.s.kirim(jenis="telinga", mode=semula if self.mode_mik == "bebas" else "bebas")
+
+    def alih_panggil(self):
+        self.ingat["dipanggil"] = nyala = not self.ingat["dipanggil"]
+        self.simpan()
+        if not nyala:
+            self.balon, self.balon_sampai = ("Oke, mikmu kumatikan.", "", self.gerak.nama), time.perf_counter() + 4
+        self.s.kirim(jenis="telinga", mode="panggil" if nyala else "mati")
+
+    # main bareng
+    def main_bola(self):
+        if self.bola:
+            return
+        if not self.chibi:
+            self.ganti_bentuk()                     # cuma badan kecilnya yang bisa berlari
+        self.bola = JendelaBola(self)
+        self.gerak.bola = self.bola.bola
+
+    def simpan_bola(self, diam=False):
+        if not self.bola:
+            return
+        self.bola.tutup()
+        self.bola = None
+        if self.chibi:
+            self.gerak.bola = None
+        if not diam:
+            self.s.kirim(jenis="main", apa="bola_selesai")
+
+    def buka_suit(self, buka):
+        """Tiga tombol di dekatnya; tidak merebut fokus."""
+        if not buka or self.suit:
+            if not buka and self.suit:
+                self.suit.destroy()
+                self.suit = None
+            return
+        j = self.suit = tk.Toplevel(self.akar, bg="#262438", padx=10, pady=8)
+        j.withdraw()
+        j.title("Tsumii · suit")
+        j.overrideredirect(True)
+        j.attributes("-topmost", True)
+        for i, (nama, gambar) in enumerate(zip(TANGAN, "✊✌✋")):
+            tk.Button(j, text=f"{gambar}\n{nama.capitalize()}", width=8, relief="flat", bg="#3a3656", fg="#ffffff", activebackground="#a78be0", font=("Segoe UI Emoji", 12),
+                      cursor="hand2", command=lambda n=nama: self.s.kirim(jenis="tangan", tangan=n)).grid(row=0, column=i, padx=4)
+        j.update_idletasks()
+        l, t = j.winfo_reqwidth(), j.winfo_reqheight()
+        kaki = self.area[3] - (int(self.gerak.z) if self.chibi else 0)
+        x = self.x + (self.lebar + int(self.badan * .9)) // 2 if self.x + self.lebar // 2 < self.area[2] // 2 else self.x + (self.lebar - int(self.badan * .9)) // 2 - l
+        j.geometry(f"+{jepit(x, self.area[0] + 8, self.area[2] - l - 8)}+{int(jepit(kaki - t - 40, self.area[1] + 8, self.area[3] - t - 8))}")
+        h = U.GetParent(j.winfo_id())
+        U.SetWindowLongW(h, -20, U.GetWindowLongW(h, -20) | 0x80 | 0x8000000)
+        j.deiconify()
+        self.akar.after(1, self.kembalikan_fokus)
 
     def buka_ingatan(self, d):
         """Jendela kecil berisi semua yang dia ingat; tiap baris bisa dihapus."""
@@ -747,9 +874,12 @@ class Pojok:
         kanvas.bind("<Configure>", lambda e: kanvas.itemconfigure(bingkai, width=e.width))
         j.bind("<MouseWheel>", lambda e: gulir.winfo_ismapped() and kanvas.yview_scroll(-e.delta // 120, "units"))
         j.bind("<Escape>", lambda _: j.destroy())
-        for judul, apa, kosong in (("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
-                                   ("Yang kuingat tentangmu", "catatan", "Belum ada. Ceritakan sesuatu tentang dirimu."),
-                                   ("Lama kegiatanmu", "harian", "Belum ada.")):
+        bagian = (("Buku harian Tsumii (rahasia, katanya)", "diari", "Belum ada. Dia menulis tiap malam sesudah kamu cukup lama di laptop."),)
+        if d.get("hanya") != "diari":
+            bagian = (("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
+                      ("Yang kuingat tentangmu", "catatan", "Belum ada. Ceritakan sesuatu tentang dirimu."),
+                      ("Lama kegiatanmu", "harian", "Belum ada."), *bagian)
+        for judul, apa, kosong in bagian:
             tk.Label(isi, text=judul, bg="#262438", fg="#c3b6ee", font=("Segoe UI Semibold", 12)).pack(anchor="w", pady=(4, 6))
             for x in d.get(apa) or [None]:
                 baris = tk.Frame(isi, bg="#262438")
@@ -757,7 +887,7 @@ class Pojok:
                 teks = kosong if x is None else x["teks"] if apa != "pengingat" else f"{x['kapan'][8:10]}/{x['kapan'][5:7]} {x['kapan'][11:16].replace(':', '.')}  {x['teks']}"
                 if x:
                     tk.Button(baris, text="Hapus", relief="flat", bg="#3a3656", fg="#ffffff", activebackground="#a78be0", font=("Segoe UI", 9), cursor="hand2",
-                              command=lambda x=x, apa=apa: self.s.kirim(jenis="hapus", apa=apa, id=x["id"])).pack(side="right", padx=(10, 6))
+                              command=lambda x=x, apa=apa: self.s.kirim(jenis="hapus", apa=apa, id=x["id"], hanya=d.get("hanya"))).pack(side="right", padx=(10, 6))
                 tk.Label(baris, text=teks, bg="#262438", fg="#ffffff" if x else "#a9a6bd", font=("Segoe UI", 11), wraplength=400, justify="left").pack(side="left", anchor="w")
             tk.Frame(isi, bg="#262438", height=12).pack()
         j.lift()
@@ -840,6 +970,8 @@ class Pojok:
         if jenis == "tersambung" and not self.disapa:
             self.disapa = True
             self.s.kirim(jenis="tanya", teks="(baru saja membangunkanmu)")
+            if self.ingat["dipanggil"]:
+                self.s.kirim(jenis="telinga", mode="panggil")
         elif jenis == "tamat":
             self.akar.destroy()
         elif jenis == "layar":
@@ -853,7 +985,11 @@ class Pojok:
         elif jenis == "melihat":
             self.gerak.lakukan("tengok")
         elif jenis == "telinga":
-            self.kabar_mik(d["keadaan"], d.get("mb"))
+            self.kabar_mik(d["keadaan"], d.get("mb"), d.get("mode"))
+        elif jenis == "main":
+            self.main_bola()
+        elif jenis == "suit":
+            self.buka_suit(d["buka"])
         elif jenis == "mikir":
             if d.get("pengguna"):
                 self.henti()
@@ -873,15 +1009,21 @@ class Pojok:
         PRIBADI.mkdir(exist_ok=True)
         os.startfile(PRIBADI)
 
-    def kabar_mik(self, keadaan, mb=None):
+    def kabar_mik(self, keadaan, mb=None, mode=None):
+        tadi, self.mode_mik = self.mode_mik, mode or self.mode_mik
+        if keadaan == "dipanggil":                      # langsung menengok ke arahmu
+            self.gerak.lakukan("miring")
+            self.gerak.ekspresi("kaget", True)
+            self.akar.after(700, lambda: self.kini or self.gerak.ekspresi("netral"))
+            return
         if keadaan == "senyap":
             if not self.kini:
                 self.balon, self.balon_sampai = ("Dari tadi nggak kedengeran apa-apa. Mikmu mati kali? Coba cek tombol mik di keyboard.", "", self.gerak.nama), time.perf_counter() + 9
             return
         pesan = {"menyiapkan": "Bentar, aku siapin telinga dulu.", "mengunduh": f"Aku lagi ngunduh pendengaran, sekitar {mb or 460} MB. Sekali ini aja.",
                  "galat": "Mik-nya nggak bisa kupakai. Coba cek izin mik di Windows."}.get(keadaan)
-        if keadaan == "siap" and self.mik in ("menyiapkan", "mengunduh"):
-            pesan = "Oke, aku dengerin. Ngomong aja."
+        if keadaan == "siap" and (self.mik in ("menyiapkan", "mengunduh") or tadi != self.mode_mik):
+            pesan = "Oke, aku dengerin. Ngomong aja." if self.mode_mik == "bebas" else "Panggil aja namaku kalau perlu. Yang lain nggak kusimak."
         if keadaan == "bicara" and not self.kini:
             self.gerak.lakukan("miring")                # memiringkan kepala tanda menyimak
         self.mik_gagal = keadaan == "galat" or self.mik_gagal and keadaan != "siap"
@@ -988,11 +1130,17 @@ class Pojok:
             sempit = self.area[3] - self.area[1] - g.z < self.badan + 130        # di atas kepalanya tidak ada tempat untuk balon
             self.pijak = pose["pijak"] = self.tinggi - self.badan - 8 if sempit else self.bawah
             letak = (self.x, self.area[3] - self.tinggi - int(g.z) + self.pijak - 4)
+        if self.bola:
+            self.bola.tempel(min(dt, .05))
+            if self.bola.bola.sepi > SENDIRI or self.tersembunyi:
+                self.simpan_bola()
         if not self.tersembunyi:
             self.perbarui_lapis()
             self.kanvas.gambar(pose, self.lembar.memori)
             self.lembar.tempel(self.hwnd, letak)
         jarak = 250 if self.tersembunyi and not self.antre else 66 if g.mau_tidur else 30
+        if self.bola:
+            jarak = 16
         if self.chibi and jarak == 30 and (g.keadaan in ("jalan", "lari", "diseret", "intip", "panjat", "gantung", "gelantung") or g.di_udara or g.goyah > 1):
             jarak = 16                                              # berpindah tempat butuh gambar lebih rapat supaya mulus
         self.akar.after(max(1, jarak - int((time.perf_counter() - t) * 1000)), self.detak)

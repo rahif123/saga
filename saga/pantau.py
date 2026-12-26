@@ -210,7 +210,7 @@ def potret(aplikasi_tambahan=(), kata_tambahan=(), sabar=1.5):
 NYANYI = "nyanyi"       # alasan khusus: bukan bahan untuk Claude, melainkan aba-aba untuk menyanyi
 
 # Yang dia lakukan sendiri saat sepi. Claude yang merangkai kalimatnya, sesuai watak dan isi obrolan sejauh ini.
-ACARA = ("cerita", "cerita", "cerita", "pikiran", "pikiran", "tanya", "tanya", NYANYI)
+ACARA = ("cerita", "cerita", "cerita", "pikiran", "pikiran", "tanya", "tanya", "kenangan", NYANYI)
 BAHAN = {
     "cerita": (
         "kursor yang ngambek karena digoyang-goyang terus", "New Folder (7) yang krisis identitas",
@@ -281,6 +281,7 @@ class Pengamat:
         self.tak_dijawab = 0
         self.menyambung = False
         self.acara, self.bahan = [], {}
+        self.kenangan = lambda: None        # diisi buku hariannya
         self.riwayat = deque(maxlen=5)      # (kegiatan, menit), hanya di memori
         self.tunggu = inisiatif
         self.hening_sejak = jam()
@@ -331,6 +332,11 @@ class Pengamat:
         jenis = self._ambil("acara", ACARA)
         if jenis == NYANYI and kategori in ("nonton", "musik"):
             jenis = "cerita"            # jangan menyanyi di atas suara lain
+        if jenis == "kenangan":
+            if k := self.kenangan():
+                return (f"{self._keadaan()} Kamu tiba-tiba teringat masa lalu. {k} Ungkit satu hal dari situ dengan gayamu, seperti teman yang ternyata "
+                        "memperhatikan, dan sebut kapan kejadiannya. Jangan mengaku punya buku harian. Satu atau dua kalimat.")
+            jenis = "pikiran"
         if jenis == NYANYI:
             return NYANYI
         bahan = self._ambil(jenis, BAHAN[jenis])

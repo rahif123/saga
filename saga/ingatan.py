@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 BARIS_PERINTAH = re.compile(r"(?m)^[ \t]*@.*(?:\n|$)")
-PERINTAH = re.compile(r"(?m)^[ \t]*@(ingat|lupa|pengingat|fokus|niat|nyanyi)\b[ \t]*(.*)$", re.I)
+PERINTAH = re.compile(r"(?m)^[ \t]*@(ingat|lupa|pengingat|fokus|niat|nyanyi|main)\b[ \t]*(.*)$", re.I)
 PEKA = re.compile(r"password|kata sandi|\b(?:sandi|pin|otp|token|api key|cvv)\b|\d[\d .-]{7,}\d", re.I)
 MINTA_DIINGATKAN = re.compile(r"\b(?:ingetin|ingatin|ingatkan|remind)\b", re.I)
 

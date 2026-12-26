@@ -51,15 +51,24 @@ class Harian:
             return
         hari = self.d["hari"].setdefault(self.tanggal(), {})
         hari[kategori] = hari.get(kategori, 0) + min(detik, 5)
+        self.d.setdefault("akhir", {})[self.tanggal()] = f"{self.jam():%H.%M}"
         self.belum += detik
         if self.belum >= 60:
             for lama in sorted(self.d["hari"])[:-self.SIMPAN]:
                 del self.d["hari"][lama]
+                self.d["akhir"].pop(lama, None)
             self.simpan()
 
     def rincian(self, tanggal):
         isi = sorted(self.d["hari"].get(tanggal, {}).items(), key=lambda i: -i[1])
         return ", ".join(f"{'kegiatan lain' if k == 'lainnya' else k} {sebut_lama(v)}" for k, v in isi if v >= 60)
+
+    def jam_akhir(self, tanggal):
+        """Kapan terakhir di depan laptop hari itu; None bila tidak tercatat."""
+        return self.d.get("akhir", {}).get(tanggal)
+
+    def begadang(self, tanggal):
+        return "00.30" <= (self.jam_akhir(tanggal) or "99") < f"0{self.GANTI}"
 
     def total(self, tanggal):
         return sum(self.d["hari"].get(tanggal, {}).values())

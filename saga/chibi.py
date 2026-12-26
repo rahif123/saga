@@ -73,6 +73,8 @@ class GerakChibi:
         self.tahap, self.tahap_sampai, self.intipan = "keluar", 0.0, 0
         self.geseran, self.dipergoki = 0.0, -99.0
         self.dinding, self.puncak = 1, 0.0
+        self.bola = None                        # Bola yang sedang dimainkan
+        self.tendang = -9.0
         self.langit = 0.0                       # tinggi layar; 0 berarti belum diketahui
         self.kursor_z = 9999.0
 
@@ -405,6 +407,8 @@ class GerakChibi:
                 self.ganti("diam")
         elif (self.ngambek > self.t or self.hati < -.35 and not self.sibuk) and k == "diam" and not self.tetap and not self.mau_tidur and self.t - self.sejak > .4 and abs(self.kursor - self.x) < 190 * self.skala:
             self.kabur()
+        elif self.bola and not self.tetap and not self.dielus and self._kejar():
+            pass
         elif self.dielus and k in ("jalan", "lari", "rebah", "meja"):
             self.ganti("diam")
         elif self.dielus:
@@ -436,6 +440,38 @@ class GerakChibi:
                     self.pilih()
         elif self.t > self.sampai and not self.di_udara:
             self.pilih()
+
+    def _kejar(self):
+        """Mengejar bola lalu menendangnya ke arah kursor. False bila ada urusan lain."""
+        b, s, k = self.bola, self.skala, self.keadaan
+        if k not in ("diam", "duduk", "tepi", "rebah", "meja", "jalan", "lari") or self.di_udara:
+            return k == "loncat"
+        if self.alas:
+            self.turun()
+            return True
+        jauh = b.x - self.x
+        if b.dipegang:                          # menunggu dilempar sambil melompat-lompat
+            if k != "diam":
+                self.ganti("diam")
+            elif self.t - self.sejak > .9 and self.acak.random() < .02:
+                self.lompat(420.)
+        elif abs(jauh) < (75 if self.lantai[0] < b.x < self.lantai[1] else 140) * s and b.z < 150 * s:       # di tepi layar kakinya dijulurkan
+            if self.t - self.tendang > .7:
+                if k != "diam":
+                    self.ganti("diam")
+                self.tendang = self.t
+                self.arah = 1 if self.kursor > self.x else -1
+                b.tendang(self.arah, self.acak.uniform(.8, 1.35))
+                self.lompat(330.)
+        elif self.t - self.tendang > .45:
+            self.tujuan = jepit(b.x, *self.jangkauan)
+            if abs(self.tujuan - self.x) < 30 * s:
+                if k != "diam":
+                    self.ganti("diam")
+            elif k != "lari" or (self.tujuan - self.x) * self.arah < 0:
+                self.ganti("lari")
+        self.sampai = self.t + 1.5
+        return True
 
     def mendarat(self, k):
         self.pegas[1] += 3 + 9 * min(1., -self.vz / (2700 * self.skala))
@@ -561,6 +597,9 @@ class GerakChibi:
             lengan = [40, 40]
         elif k == "tepi":                       # kaki menjuntai dan berayun bergantian
             kaki, lengan = [(30 + 16 * math.sin(t * 2.6 + f), 14 + 16 * math.sin(t * 2.6 + f - .7)) for f in (0, 2.4)], [44 + 2 * napas, 44 + 2 * napas]
+        elif t - self.tendang < .45:            # mengayunkan kaki yang searah tendangannya
+            u = math.sin(math.pi * (t - self.tendang) / .45)
+            kaki, lengan = [(62 * u, 14 * u), (0, 0)] if self.arah < 0 else [(0, 0), (62 * u, 14 * u)], [60 * u + 14, 60 * u + 14]
         elif t - self.hentak < 1.1:             # menghentak-hentakkan kaki
             f = math.sin((t - self.hentak) * 22)
             kaki, lengan = [(24 * max(0., q), 50 * max(0., q)) for q in (f, -f)], [34 + 6 * f, 34 - 6 * f]
@@ -602,7 +641,7 @@ class GerakChibi:
         if raut == "netral" and not self.sibuk:
             if self.hati < -.35:
                 raut = "kesal"
-            elif self.hati > .35 or self.kegiatan in ("musik", "boneka"):
+            elif self.hati > .35 or self.bola or self.kegiatan in ("musik", "boneka"):
                 raut = "senyum"
         klip, genggam = None, ()
         if k == "intip":                        # yang di balik jendela tidak digambar; hanya jarinya yang tampak di tepinya

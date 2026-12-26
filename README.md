@@ -43,9 +43,12 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | Bilang atau tulis "lihat layarku" | Dia melihat jendela yang sedang terbuka, lalu mengomentari atau membantu |
 | "ingetin aku makan jam 7 malam" | Dia mengingatkan, dan mengomel sampai tiga kali kalau diabaikan |
 | "aku mau tidur", "lanjut skripsi dulu" | Dia mengingatnya. Kalau kamu malah main game: "katanya mau tidur?" |
+| Klik kanan, lalu **Menengok kalau dipanggil "Tsumii"** | Mik terus menyala, tapi dia hanya menanggapi kalau namanya kamu sebut. Klik lagi untuk mematikan miknya |
+| "main suit yuk", "main bola", "tebak-tebakan", atau klik kanan, **Main bareng** | Main bersama; bolanya kamu lempar dengan mouse dan dia yang mengejar |
 | "nyanyi dong", atau klik kanan, **Nyanyi dong** | Dia menyanyi. Klik dia sekali untuk menghentikannya |
 | "temenin aku ngerjain laporan 25 menit" | Mode fokus: dia diam, kecuali kamu kabur ke hiburan |
 | Klik kanan, lalu **Ingatan dan pengingat** | Melihat dan menghapus semua yang dia ingat |
+| Klik kanan, lalu **Intip buku hariannya** | Membaca yang dia tulis tentang harimu. Dia akan protes |
 | Klik kanan, lalu **Jadi chibi** atau **Jadi ukuran penuh** | Mengganti bentuk badannya |
 | Klik kanan, lalu **Diam di tempat** | Menghentikan chibi yang keluyuran; selama sesi fokus dia duduk sendiri |
 | Seret chibi, lalu lepaskan | Mengangkat dan menjatuhkannya; dia akan protes. Dilempar kencang, dia pusing |
@@ -83,6 +86,14 @@ Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru 
 **Rangkuman harian dihitung kode.** Program menjumlahkan lama tiap jenis kegiatan; Claude hanya merangkai kalimatnya, jadi angkanya tidak dikarang. Waktunya diatur lewat `jam_rangkuman`; nilai `0` mematikannya.
 
 **Melihat hanya saat diminta.** Sehari-hari Tsumii cuma tahu nama program dan judul jendela. Kalau kamu menyuruhnya melihat layar, satu potret jendela terdepan dikirim ke Claude; jendela lain tidak ikut, gambarnya tidak disimpan ke disk, dan aplikasi yang dirahasiakan ditolak.
+
+**Dipanggil tanpa menguping.** Dalam mode panggil, ucapan diubah menjadi teks di laptop, lalu dibuang di proses itu juga kalau namanya tidak disebut di awal atau di akhir kalimat. Teks yang dibuang tidak ditampilkan, tidak disimpan, dan tidak dikirim ke Claude. Sesudah dipanggil, dia mendengarkan tanpa perlu disebut lagi sampai 25 detik sejak ucapannya selesai; selama itu, ucapan siapa pun di dekat mik ikut diterima. Selagi sepi, memori kartu grafisnya dilepas (963 menjadi 99 MB) dan dimuat lagi dalam 0,2 detik begitu ada yang bicara. Pada 122 rekaman suara buatan, tidak ada panggilan yang luput dan tidak ada kalimat lain yang salah picu; aturannya disusun dari rekaman yang sama, jadi di ruangan sungguhan bisa lebih buruk.
+
+**Peka terhadap laptopnya.** Baterai menipis, charger dicabut, internet putus, unduhan selesai, dan USB dicolok dibaca dari Windows oleh kode biasa, lalu ditanggapi dengan rekaman suara tanpa memanggil Claude. Dari folder unduhan hanya dilihat ada tidaknya berkas yang selesai; namanya tidak disimpan dan tidak dikirim. Matikan dengan `"peka_laptop": false`.
+
+**Buku harian dari sudut pandangnya.** Tiap malam proses Claude tersendiri menulis beberapa kalimat dari hitungan kegiatan dan potongan obrolan hari itu, yang sebelumnya memang sudah dikirim ke Claude saat mengobrol. Hasilnya di `.diari.json`, paling banyak 90 halaman, dan sesekali diungkitnya. Hitungan begadang dan "berapa hari yang lalu" dihitung kode.
+
+**Suit yang jujur.** Tangannya diacak program sebelum tombol pilihanmu muncul, dan pemenangnya dihitung program. Claude tidak ikut campur, jadi dia tidak bisa curang.
 
 **Ingatan yang tidak bisa dititipi orang lain.** Claude tidak menulis ke ingatan secara langsung. Dia mengusulkan lewat baris seperti `@pengingat 19:00 | makan malam`, lalu kode biasa yang memeriksa dan menyimpannya di `.ingatan.json`. Usulan hanya diterima dari ucapanmu; jawaban atas potret layar atau judul jendela tidak bisa mengubah ingatan, dan kata sandi ditolak. Kalau dia mengaku akan mengingatkan tanpa benar-benar mencatat, programnya memberi tahu kamu. Pengingat tetap berbunyi walau Claude sedang tidak bisa dihubungi, asalkan laptopnya menyala.
 
@@ -126,7 +137,7 @@ Kredit suara: AivisSpeech: 花音. Lagu: VOICEVOX:四国めたん, VOICEVOX:波�
 | Suara dari speaker, selama mik menyala | Tetap di memori laptop, hanya untuk membuang gema |
 | Lama tiap jenis kegiatan | Claude, saat dirangkum |
 
-Ketikan tidak pernah dibaca, dan isi layar hanya dilihat kalau kamu memintanya. Untuk rangkuman harian, Tsumii menyimpan jenis kegiatan dan lamanya di `.harian.json` selama 14 hari, tanpa nama program atau judul jendela; hapus lewat klik kanan, **Ingatan dan pengingat**. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
+Ketikan tidak pernah dibaca, dan isi layar hanya dilihat kalau kamu memintanya. Untuk rangkuman harian, Tsumii menyimpan jenis kegiatan dan lamanya di `.harian.json` selama 14 hari, tanpa nama program atau judul jendela; hapus lewat klik kanan, **Ingatan dan pengingat**. Buku hariannya juga bisa dihapus di sana. Judul dari aplikasi chat, email, dan pengelola sandi dibuang di laptop, begitu juga judul yang memuat kata seperti bank, login, atau InPrivate. Pantauan bisa dijeda kapan saja. Server hanya menerima sambungan dari laptop itu sendiri dan menolak situs lain.
 
 Saringan ini berbasis daftar, jadi tidak sempurna. Tambahkan kata milikmu di `setelan.json`.
 

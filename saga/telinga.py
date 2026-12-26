@@ -4,7 +4,10 @@ Proses tersendiri, supaya memorinya kembali begitu mik dimatikan. Rekaman hanya 
 dan dibuang setelah menjadi teks.
   keluar (stdout): {"unduh": true} | {"siap": true} | {"bicara": true/false} | {"teks": "...", "lain": [tebakan lain]} | {"galat": "..."}
                    {"sela": true}   kamu bicara di tengah ucapannya | {"senyap": true}   miknya tidak mengirim suara apa pun
-  masuk  (stdin) : {"bisu": true/false}   selama Tsumii bicara
+  masuk  (stdin) : {"bisu": true/false}   selama Tsumii bicara | {"mode": "panggil"/"bebas"} | {"obrolan": true}   dengarkan tanpa menyebut nama
+
+Dalam mode "panggil" miknya terus menyala, tapi hanya ucapan yang menyebut namanya (dan obrolan sesudahnya) yang keluar
+dari proses ini. Ucapan lain langsung dibuang di sini: tidak ditampilkan, tidak disimpan, tidak dikirim ke mana pun.
 
 Yang keluar dari speaker ikut direkam (hanya di memori) lalu dikurangkan dari suara mik, seperti di aplikasi
 telepon. Jadi dia tidak mendengar dirinya sendiri dan boleh disela. Tanpa peredam gema itu, telinganya ditutup
@@ -35,11 +38,32 @@ HENING = 24                     # 0,7 detik diam berarti kalimatnya selesai
 TERPENDEK = 9                   # kurang dari ini cuma ketukan atau batuk
 TERPANJANG = 20 * LAJU // POTONG
 SELA = 10                       # potongan bersuara (0,3 detik) sebelum dianggap menyela; harus tegas supaya dia tidak berhenti sendiri
+ISTIRAHAT = 60                  # detik sepi dalam mode panggil sebelum kartu grafisnya dilepas
 LANTAI = .0012                  # suara yang lebih pelan dari ini tidak pernah dianggap bicara
 
 # Whisper mengarang kalimat penutup video saat hanya mendengar derau.
 KARANGAN = re.compile(r"(terima kasih (telah|sudah) (menonton|menyaksikan)|sampai jumpa di (video|episode)|"
                       r"jangan lupa (like|subscribe)|subtitle by|amara\.org|^(sub|sulih) )", re.I)
+
+
+# Namanya sering terdengar menempel atau berubah: "Eh Tsumii" -> "Esumi", "Halo Tsumii" -> "Halosumi".
+MIRIP = {"tsumii": r"\w{0,5}?(?:ts|s|z)u+k?m+i+"}
+SAPAAN = {"eh", "hei", "hey", "hai", "halo", "hallo", "helo", "hello", "oi", "oy", "woi", "woy", "hoi", "ya", "sini", "dong", "chan", "san"}
+
+
+def _kata(teks):
+    return re.findall(r"\w+", teks.lower())
+
+
+def dipanggil(teks, nama):
+    """Apakah kalimatnya ditujukan kepadanya? Namanya harus di awal atau di akhir; di tengah kalimat biasanya cuma salah dengar."""
+    kata, pola = _kata(teks), MIRIP.get(nama.lower(), re.escape(nama.lower()))
+    return any(re.fullmatch(pola, k) for k in (*kata[:2], *kata[-1:]))
+
+
+def cuma_nama(teks, nama):
+    """Hanya memanggil, belum bilang apa-apa."""
+    return dipanggil(teks, nama) and sum(k not in SAPAAN for k in _kata(teks)) <= 1
 
 
 class Pemenggal:
@@ -196,6 +220,49 @@ class Pendengar:
         self.menyela = False
 
 
+class Penyimak:
+    """Penjaga pintu: menentukan kabar mana dari Pendengar yang boleh keluar."""
+    OBROLAN = 25            # detik sesudah dia selesai bicara, kamu masih boleh menjawab tanpa menyebut namanya
+
+    def __init__(self, nama, mode="bebas", kabari=kabari, jam=time.monotonic):
+        self.nama, self.mode, self.kirim, self.jam = nama, mode, kabari, jam
+        self.sampai = 0.0
+        self.sah = False            # ucapan yang sedang berjalan dimulai selagi obrolannya terbuka
+        self.tampak = False         # sudah mengabarkan bahwa kamu sedang bicara
+
+    @property
+    def terbuka(self):
+        return self.mode == "bebas" or self.jam() < self.sampai
+
+    def buka(self):
+        self.sampai = self.jam() + self.OBROLAN
+
+    def bisu(self, nyala):
+        """Tsumii mulai atau selesai bicara: waktu menjawab dihitung sejak dia selesai."""
+        if self.jam() < self.sampai:
+            self.buka()
+
+    def kabari(self, **d):
+        if "teks" in d:
+            panggil = any(dipanggil(t, self.nama) for t in (d["teks"], *d.get("lain", ())))
+            if not (self.sah or self.terbuka or panggil):
+                return
+            self.buka()
+            self.kirim(**d, **({"dipanggil": True, "cuma": cuma_nama(d["teks"], self.nama)} if panggil else {}))
+        elif "sela" in d:
+            if self.terbuka:
+                self.kirim(**d)
+        elif "bicara" in d:
+            if d["bicara"]:
+                self.sah = self.tampak = self.terbuka
+            if d["bicara"] and self.tampak or not d["bicara"] and self.tampak:
+                self.kirim(**d)
+            if not d["bicara"]:
+                self.sah = self.tampak = False
+        elif "galat" not in d or self.terbuka:
+            self.kirim(**d)
+
+
 def kartu_grafis():
     """Bisakah Whisper memakai kartu grafis? Perlu NVIDIA dan paket nvidia-cublas-cu12."""
     try:
@@ -248,7 +315,17 @@ def _muat(model, nama, alat):
             num_hypotheses=TEBAKAN if cepat else 1, max_length=min(440, len(awalan) + 20 + int(detik * 9)),
             return_scores=True, return_no_speech_prob=True)[0]
 
+    def istirahat():
+        """Lepaskan memori kartu grafis (sekitar 860 MB); modelnya menunggu di memori biasa."""
+        if cepat and otak.model.model_is_loaded:
+            otak.model.unload_model(to_cpu=True)
+
+    def siaga():
+        if not otak.model.model_is_loaded:
+            otak.model.load_model()                             # 0,2 detik
+
     def tulis(ucapan):
+        siaga()
         suara = np.concatenate(ucapan)
         suara = suara * min(30., .5 / max(float(np.abs(suara).max()), 1e-6))       # mik laptop sering pelan
         if not get_speech_timestamps(suara):
@@ -262,6 +339,7 @@ def _muat(model, nama, alat):
 
     get_speech_timestamps(np.zeros(LAJU, "f4"))         # pemanasan, supaya ucapan pertama tidak lambat
     dengarkan(np.zeros(LAJU, "f4"))
+    tulis.istirahat, tulis.siaga = istirahat, siaga
     return tulis
 
 
@@ -348,11 +426,13 @@ def _alir_ke(antre):
         antre.put(bytes((yield)))
 
 
-def utama(model, nama, disela=True):
+def utama(model, nama, mode="bebas", disela=True):
     import miniaudio
     import numpy as np
 
-    pendengar = Pendengar(muat(model, nama))
+    penyimak = Penyimak(nama, mode)
+    tulis = muat(model, nama)
+    pendengar = Pendengar(tulis, penyimak.kabari)
     penyela, peredam = Penyela(), None
     pendengar.salah = penyela.salah
     if disela:
@@ -365,8 +445,15 @@ def utama(model, nama, disela=True):
     def perintah():
         for baris in sys.stdin:
             try:
-                (bisu.set if json.loads(baris).get("bisu") else bisu.clear)()
-            except (ValueError, AttributeError):
+                d = json.loads(baris)
+                if "bisu" in d:
+                    (bisu.set if d["bisu"] else bisu.clear)()
+                    penyimak.bisu(d["bisu"])
+                if d.get("mode") in ("panggil", "bebas"):
+                    penyimak.mode, penyimak.sampai = d["mode"], 0.0
+                if d.get("obrolan"):
+                    penyimak.buka()
+            except (ValueError, TypeError):
                 pass
         tamat.set()
 
@@ -379,6 +466,7 @@ def utama(model, nama, disela=True):
     keras = lambda b: float(np.sqrt((b ** 2).mean())) if len(b) else 0.
     angka = lambda b: np.frombuffer(b, "<i2").astype("f4") / 32768
     sisa, tuli_sampai, senyap, sudah_senyap = b"", 0, 0, False
+    terpakai, lepas = time.monotonic(), False       # kartu grafisnya dilepas selagi tidak ada yang bicara
     bicaranya, tadi = False, collections.deque(maxlen=60)      # selama Tsumii bicara; tadi = 1,8 detik suara mik terakhir
     while not tamat.is_set():
         try:
@@ -414,7 +502,16 @@ def utama(model, nama, disela=True):
             if time.monotonic() < tuli_sampai:
                 pendengar.lupakan()
                 continue
+            tadi_bicara = pendengar.pemenggal.bicara
             pendengar.dengar(potongan, rms)
+            if pendengar.pemenggal.bicara:
+                terpakai = time.monotonic()
+                if lepas and not tadi_bicara:
+                    lepas = False
+                    pendengar.kerja.submit(tulis.siaga)         # dimuat lagi selagi kamu masih bicara
+            elif not lepas and not penyimak.terbuka and time.monotonic() - terpakai > ISTIRAHAT:
+                lepas = True
+                pendengar.kerja.submit(tulis.istirahat)
     if peredam:
         peredam.tutup()
     mik.close()
@@ -423,6 +520,6 @@ def utama(model, nama, disela=True):
 if __name__ == "__main__":
     sys.stdin.reconfigure(encoding="utf-8")
     try:
-        utama(sys.argv[1], sys.argv[2], sys.argv[3:] != ["patuh"])
+        utama(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:] != ["patuh"])
     except Exception as e:
         kabari(galat=f"{type(e).__name__}: {e}"[:200])

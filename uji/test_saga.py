@@ -5,6 +5,7 @@ import math
 import random
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -13,7 +14,7 @@ import aiohttp
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import awal, chibi, lagu, pantau, pojok, server, telinga
+from saga import awal, bola, chibi, diari, harian, lagu, laptop, pantau, permainan, pojok, server, telinga
 from saga.harian import MINTA, Harian, sebut_lama
 from saga.jendela import sisi_tampak, tepi_tampak
 from saga.sentuh import Sentuhan
@@ -1355,6 +1356,314 @@ class MenyanyiUji(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([d["jenis"] for d in keluar], ["ucap", "diam"])
         t.turuti("[senyum] いいわよ。 || Boleh.\n@nyanyi ramen\n@niat tidur | pergi", "Dia berkata: nyanyi dong")
         self.assertEqual((t.mau_nyanyi, t.niat.isi["teks"]), ("ramen", "tidur"))
+
+
+class DipanggilUji(unittest.TestCase):
+    def test_nama_dan_salah_dengarnya(self):
+        for t in ("Tsumii.", "Tsumi, lihat layarku dong", "Halosumi.", "Esumii, jam berapa sekarang?", "Oisumi, main suit", "Menurut kamu gimana, Tsumii?", "Eh Sumi, sini"):
+            self.assertTrue(telinga.dipanggil(t, "Tsumii"), t)
+
+    def test_kata_mirip_tidak_memanggil(self):
+        for t in ("Tsunami itu bahaya", "Bumi itu bulat", "Aku pesan tsumii goreng satu", "Suami tetangga kerja di bank", "Semua sudah kumpul", "Cumi goreng", "Resumenya mana"):
+            self.assertFalse(telinga.dipanggil(t, "Tsumii"), t)
+
+    def test_nama_lain(self):
+        self.assertTrue(telinga.dipanggil("Hai Mika, apa kabar", "Mika"))
+        self.assertFalse(telinga.dipanggil("Mikael datang besok", "Mika"))
+
+    def test_cuma_nama(self):
+        self.assertTrue(telinga.cuma_nama("Eh Tsumii!", "Tsumii"))
+        self.assertFalse(telinga.cuma_nama("Tsumii, nyanyi dong", "Tsumii"))
+
+    def penyimak(self, mode="panggil"):
+        self.kini, self.keluar = 100., []
+        return telinga.Penyimak("Tsumii", mode, lambda **d: self.keluar.append(d), lambda: self.kini)
+
+    def ucap(self, p, teks):
+        p.kabari(bicara=True)
+        p.kabari(teks=teks, lain=[])
+        p.kabari(bicara=False)
+
+    def test_ucapan_lain_tidak_pernah_keluar(self):
+        p = self.penyimak()
+        self.ucap(p, "Mama, kata sandiku ganti ya")
+        p.kabari(sela=True)
+        self.assertEqual(self.keluar, [])
+
+    def test_obrolan_terbuka_lalu_tertutup(self):
+        p = self.penyimak()
+        self.ucap(p, "Tsumii, kamu lagi apa?")
+        self.assertEqual([d["teks"] for d in self.keluar], ["Tsumii, kamu lagi apa?"])
+        self.assertTrue(self.keluar[0]["dipanggil"])
+        self.kini += 15
+        p.bisu(True)
+        self.kini += 15                 # dia bicara lama; waktunya dihitung lagi sesudahnya
+        p.bisu(False)
+        self.kini += 20
+        self.ucap(p, "Oh gitu")
+        self.assertEqual(self.keluar[-2]["teks"], "Oh gitu")
+        self.kini += p.OBROLAN + 1
+        n = len(self.keluar)
+        self.ucap(p, "Halo, iya Pak")
+        self.assertEqual(len(self.keluar), n)
+
+    def test_ucapan_yang_dimulai_selagi_terbuka_tetap_diterima(self):
+        p = self.penyimak()
+        p.buka()
+        self.kini += p.OBROLAN - 1
+        p.kabari(bicara=True)
+        self.kini += 8
+        p.kabari(teks="kalimat yang panjang sekali", lain=[])
+        self.assertEqual(self.keluar[-1]["teks"], "kalimat yang panjang sekali")
+
+    def test_bebas_meneruskan_semuanya(self):
+        p = self.penyimak("bebas")
+        self.ucap(p, "Cuma bergumam")
+        self.assertEqual([next(iter(d)) for d in self.keluar], ["bicara", "teks", "bicara"])
+
+
+class LaptopUji(unittest.TestCase):
+    def setUp(self):
+        self.t, self.colok, self.persen, self.net, self.usb, self.isi = 0., True, 80, True, frozenset(), {"a.txt": 5}
+        self.l = laptop.Laptop(lambda: self.t, lambda: (self.colok, self.persen), lambda: self.net, lambda: self.usb, lambda: self.isi)
+
+    def maju(self, n=3):
+        hasil = []
+        for _ in range(n):
+            self.t += 3
+            hasil += self.l.periksa()
+        return hasil
+
+    def test_awalnya_diam(self):
+        self.assertEqual(self.maju(5), [])
+
+    def test_charger(self):
+        self.maju()
+        self.colok = False
+        self.assertEqual(self.maju(), ["cabut"])
+        self.colok = True
+        self.assertEqual(self.maju(), ["colok"])
+
+    def test_kabel_goyang_tidak_dihitung(self):
+        self.maju()
+        self.colok = False
+        hasil = self.maju(1)
+        self.colok = True
+        self.assertEqual(hasil + self.maju(), [])
+
+    def test_baterai_sekali_tiap_batas(self):
+        self.colok = False
+        self.maju()
+        hasil = []
+        for self.persen in range(30, 4, -1):
+            hasil += self.maju(1)
+        self.assertEqual(hasil, ["tipis", "kritis"])
+
+    def test_langsung_kritis(self):
+        self.colok, self.persen = False, 8
+        self.assertEqual(self.maju(), ["kritis"])
+
+    def test_tanpa_baterai(self):
+        self.colok = self.persen = None
+        self.assertEqual(self.maju(5), [])
+
+    def test_internet(self):
+        self.maju()
+        self.net = False
+        self.assertEqual(self.maju(), ["putus"])
+        self.net = True
+        self.assertEqual(self.maju(), ["sambung"])
+
+    def test_unduhan(self):
+        self.maju()
+        self.isi = {"a.txt": 5, "film.mkv.crdownload": 50 << 20}
+        self.assertEqual(self.maju(), [])
+        self.isi = {"a.txt": 5, "film.mkv": 90 << 20}
+        self.assertEqual(self.maju(), ["unduhan"])
+
+    def test_unduhan_batal_atau_kecil(self):
+        self.maju()
+        self.isi = {"a.txt": 5, "x.part": 50 << 20}
+        self.maju()
+        self.isi = {"a.txt": 5}
+        self.assertEqual(self.maju(), [])
+        self.isi = {"a.txt": 5, "y.part": 9}
+        self.maju()
+        self.isi = {"a.txt": 5, "y.pdf": 900}
+        self.assertEqual(self.maju(), [])
+
+    def test_usb_hanya_saat_dicolok(self):
+        self.maju()
+        self.usb = frozenset("E")
+        self.assertEqual(self.maju(), ["usb"])
+        self.usb = frozenset()
+        self.assertEqual(self.maju(), [])
+
+
+class DiariUji(unittest.TestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.kini = datetime(2026, 12, 20, 22, 30)
+        d = Path(self.folder.name)
+        jam = lambda: self.kini
+        self.h, self.buku = harian.Harian(d / "h.json", jam), Ingatan(d / "i.json", jam)
+        self.d = diari.Diari(d / "d.json", self.h, self.buku, jam)
+
+    def kerja(self, menit=60):
+        for _ in range(menit * 12):
+            self.h.catat("ngoding", 0, 5)
+
+    def test_ditulis_malam_sekali(self):
+        self.assertIsNone(self.d.perlu_ditulis(21))
+        self.kerja()
+        self.assertEqual(self.d.perlu_ditulis(21), "2026-12-20")
+        self.assertTrue(self.d.tulis("2026-12-20", [("今日も", "Hari ini dia ngoding terus, dan aku tidak khawatir.")]))
+        self.assertIsNone(self.d.perlu_ditulis(21))
+
+    def test_kemarin_disusulkan(self):
+        self.kerja()
+        self.kini = datetime(2026, 12, 21, 9, 0)
+        self.assertEqual(self.d.perlu_ditulis(21), "2026-12-20")
+
+    def test_gagal_tidak_diulang_terus(self):
+        self.kerja()
+        for _ in range(3):
+            self.assertFalse(self.d.tulis("2026-12-20", []))
+        self.assertIsNone(self.d.perlu_ditulis(21))
+
+    def test_bahan_hanya_obrolan_hari_itu(self):
+        self.kini = datetime(2026, 12, 19, 20, 0)
+        self.buku.obrolan("Dia berkata: kemarin")
+        self.kini = datetime(2026, 12, 20, 20, 0)
+        self.kerja()
+        self.buku.obrolan("Dia berkata: hari ini")
+        self.kini = datetime(2026, 12, 21, 1, 10)
+        self.kerja(1)
+        self.buku.obrolan("Dia berkata: lewat tengah malam")
+        b = self.d.bahan("2026-12-20")
+        self.assertIn("hari ini", b)
+        self.assertIn("lewat tengah malam", b)
+        self.assertNotIn("kemarin", b)
+        self.assertIn("01.10, begadang", b)
+
+    def test_begadang_diungkit(self):
+        for hari in (17, 19):
+            self.kini = datetime(2026, 12, hari, 2, 0)
+            self.kerja(1)
+        self.kini = datetime(2026, 12, 20, 12, 0)
+        self.assertIn("begadang 2 kali", self.d.kenangan())
+
+    def test_kenangan_bergantian(self):
+        for hari in (12, 18, 19):
+            self.d.tulis(f"2026-12-{hari}", [("", f"Halaman nomor {hari} tentang dia.")])
+        ungkit = [self.d.kenangan() for _ in range(3)]
+        self.assertEqual(len(set(ungkit)), 3)
+        self.assertTrue(any("minggu lalu" in u for u in ungkit))
+
+    def test_kosong(self):
+        self.assertIsNone(self.d.kenangan())
+        self.assertEqual(self.d.untuk_otak("kemarin aku ngapain"), "")
+
+    def test_ditanya_hari_lalu(self):
+        self.d.tulis("2026-12-19", [("", "Dia lupa makan siang lagi, dasar.")])
+        self.assertIn("lupa makan siang", self.d.untuk_otak("Dia berkata: kemarin aku ngapain aja?"))
+        self.assertEqual(self.d.untuk_otak("Dia berkata: halo"), "")
+
+    def test_hapus_dan_dibaca_lagi(self):
+        self.d.tulis("2026-12-19", [("", "Dia lupa makan siang lagi, dasar.")])
+        self.assertEqual(len(diari.Diari(self.d.berkas, self.h, self.buku).daftar()), 1)
+        self.d.hapus("2026-12-19")
+        self.assertEqual(diari.Diari(self.d.berkas, self.h, self.buku).daftar(), [])
+
+
+class PermainanUji(unittest.IsolatedAsyncioTestCase):
+    def test_ajakan(self):
+        for t, k in (("Tsumii, main suit yuk", "suit"), ("ayo main bola", "bola"), ("lempar bola dong", "bola"), ("main tebak-tebakan yuk", "tebak"),
+                     ("aku nonton bola", None), ("nggak mau main suit", None), ("tadi aku main bola sama teman kampus", None), ("halo", None)):
+            self.assertEqual(permainan.ajakan(t), k, t)
+
+    def test_baca_tangan(self):
+        for t, k in (("Batu!", "batu"), ("aku kertas deh", "kertas"), ("gunting", "gunting"), ("batu atau kertas ya", None), ("apa kabar", None)):
+            self.assertEqual(permainan.baca_tangan(t), k, t)
+
+    def test_adu(self):
+        s = permainan.Suit()
+        s.tangan = "batu"
+        self.assertEqual([s.adu(k) for k in permainan.TANGAN], ["seri", "menang", "kalah"])
+        self.assertEqual(permainan.catat_skor(None, "kalah"), [1, 0, 0])
+        self.assertEqual(permainan.catat_skor([1, 0, 0], "menang"), [1, 1, 0])
+
+    async def test_suit_lewat_ucapan_tanpa_claude(self):
+        s = server.Tsumii(server.baca_setelan())
+        s.badan, keluar = types.SimpleNamespace(returncode=None), []
+        s.buku.simpan = s.buku.obrolan = lambda *_: None
+
+        async def siarkan(d):
+            keluar.append(d)
+        s.siarkan, s.mulai_bicara = siarkan, lambda *a, **k: self.fail("Claude dipanggil")
+        await s.tanggapi("main suit yuk", "x")
+        s.suit.tangan = "gunting"
+        await s.tanggapi("batu", "x")
+        self.assertEqual([d["hasil"] for d in keluar if d["jenis"] == "tangan"], ["kalah"])
+        self.assertTrue(any(d.get("kalimat", "").startswith("Gunting lawan batu.") for d in keluar))
+        self.assertIsNotNone(s.suit)
+        self.assertEqual(len([k for k in s.kabar_lewat if "suit" in k]), 1)
+
+    async def test_laptop_menunggu_giliran(self):
+        s = server.Tsumii(server.baca_setelan())
+        antre, seruan = [["tipis"], [], []], []
+        s.laptop = types.SimpleNamespace(periksa=lambda: antre.pop(0))
+
+        async def seru(apa):
+            seruan.append(apa)
+        s.seru, s.tugas = seru, asyncio.create_task(asyncio.sleep(9))
+        with mock.patch.object(server.pantau, "lama_diam", return_value=0):
+            await s.periksa_laptop()
+            self.assertEqual(seruan, [])
+            s.tugas.cancel()
+            await asyncio.sleep(0)
+            await s.periksa_laptop()
+            await s.periksa_laptop()
+        self.assertEqual(seruan, ["tipis"])
+
+    def test_semua_seruan_ada(self):
+        for apa in (*server.KEJADIAN_LAPTOP, *server.DISENTUH, "panggil", "suit", "suit_menang", "suit_kalah", "suit_seri", "bola", "bola_selesai", "diari"):
+            self.assertTrue(SERUAN[apa], apa)
+
+
+class BolaUji(unittest.TestCase):
+    def test_berhenti_di_lantai(self):
+        b = bola.Bola(500, 400)
+        b.lempar(900, 300)
+        for _ in range(60 * 30):
+            b.langkah(1 / 60, 0, 1000, 800)
+            self.assertTrue(b.jari <= b.x <= 1000 - b.jari and 0 <= b.z <= 800)
+        self.assertEqual((b.z, b.vx, b.vz), (0, 0, 0))
+
+    def test_dipegang_tidak_jatuh(self):
+        b = bola.Bola(500, 0)
+        b.pegang(300, 200)
+        b.langkah(1, 0, 1000)
+        self.assertEqual((b.x, b.z, b.sepi), (300, 200, 0))
+
+    def test_chibi_mengejar_dan_menendang(self):
+        for benih in range(6):
+            g = chibi.GerakChibi((0., 1900.), .5, 400., random.Random(benih))
+            g.kursor, g.bola = 1700, bola.Bola(1300, 300, .5)
+            n, lalu = 0, g.tendang
+            for _ in range(60 * 20):
+                g.bola.langkah(1 / 60, -bola.RAIH * .5, 1900 + bola.RAIH * .5, 1000)
+                g.langkah(1 / 60)
+                n, lalu = n + (g.tendang != lalu), g.tendang
+            self.assertGreater(n, 4, benih)
+
+    def test_diam_di_tempat_tidak_mengejar(self):
+        g = chibi.GerakChibi((0., 1900.), .5, 400., random.Random(1))
+        g.tetap, g.bola = True, bola.Bola(1300, 0, .5)
+        for _ in range(600):
+            g.langkah(1 / 60)
+        self.assertAlmostEqual(g.x, 400, delta=1)
 
 
 if __name__ == "__main__":

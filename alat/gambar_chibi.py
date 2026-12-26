@@ -289,6 +289,15 @@ def genggam():
     return isi("M184 196C184 186 216 186 216 196L215 212C212 219 206 217 205 212C203 219 196 219 195 212C193 217 187 218 185 211Z", KULIT) + garis("M184 200C182 185 217 185 216 200L215 211C212 219 206 217 205 211C203 219 196 219 195 211C193 217 187 218 185 211L184 198", tebal=4.6, awal=.7, akhir=.7)
 
 
+def bola():
+    """Bola pantai: tiga belahan warna dan satu tombol di tengah."""
+    s = isi("M173 200C173 164 227 164 227 200C227 236 173 236 173 200Z", "#fffaf5")
+    s += isi("M200 200C196 186 184 176 178 184C172 192 172 208 178 216C186 214 196 210 200 200Z", TOSKA)
+    s += isi("M200 200C212 192 220 182 216 177C206 170 192 172 187 176C188 188 194 196 200 200Z", "#e58aa0") + isi("M200 200C200 212 206 226 212 225C222 220 228 208 226 200C216 196 206 196 200 200Z", "#f0c46a")
+    s += garis("M200 200C196 186 188 178 184 177", "M200 200C196 210 186 214 178 216", "M200 200C212 192 218 184 216 178", "M200 200C200 212 204 222 211 226", "M200 200C208 196 218 196 226 200", tebal=3.4, awal=.8, akhir=.5)
+    return s + garis("M174 204C171 163 228 162 227 200C227 237 174 237 173 199", tebal=5, awal=.6, akhir=.5) + '<circle cx="200" cy="200" r="4.5" fill="#fffaf5"/>'
+
+
 RAUT = ("netral", "kesal", "malu", "senyum", "tertawa", "kaget", "khawatir", "ngantuk")
 # nama: (fungsi, titik pegangan). Titik pegangan jadi pusat putaran bagian itu.
 LEHER, PINGGUL, BAWAH, SENDI = (200, 300), (200, 372), (200, 410), (200, 200)
@@ -297,7 +306,7 @@ BAGIAN = {
     "lengan": (lengan, SENDI), "lengan_jauh": (lambda: lengan(True), SENDI), "kaki": (kaki, SENDI), "kaki_jauh": (lambda: kaki(True), SENDI),
     "kaki_duduk": (kaki_duduk, BAWAH), "rambut_rebah": (rambut_rebah, BAWAH), "lengan_rebah": (lengan_rebah, BAWAH), "bintang": (bintang, SENDI),
     "buku": (buku, PINGGUL), "halaman": (halaman, (200, 326)), "cangkir": (cangkir, PINGGUL), "uap": (uap, (200, 300)), "pangku": (pangku, PINGGUL), "kuping": (kuping, LEHER), "nada": (nada, SENDI),
-    "meja": (meja, BAWAH), "cangkir_meja": (cangkir_meja, BAWAH), "lengan_meja": (lengan_meja, BAWAH), "genggam": (genggam, SENDI),
+    "meja": (meja, BAWAH), "cangkir_meja": (cangkir_meja, BAWAH), "lengan_meja": (lengan_meja, BAWAH), "genggam": (genggam, SENDI), "bola": (bola, SENDI),
     **{f"muka_{n}": (lambda n=n: muka(n), (200, 240)) for n in (*RAUT, "tutup", "elus", "pusing")}, **{f"mulut_{n}": (lambda n=n: mulut(n), (200, 268)) for n in (*RAUT, "buka", "tidur", "elus", "pusing")},
 }
 BIDANG, SKALA, VERSI = (0, 10, 400, 420), .95, 3       # bidang gambar tiap bagian, piksel per satuan, banyaknya goyangan

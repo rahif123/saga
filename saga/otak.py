@@ -57,6 +57,7 @@ Perintah tidak diucapkan dan tidak terlihat olehnya:
 @niat HAL | kerja     (dia bilang akan mengerjakan sesuatu sekarang, atau berhenti main)
 @niat batal     (niat itu tidak jadi atau sudah selesai)
 @nyanyi JUDUL     (dia memintamu menyanyi; judulnya boleh kosong. Lagunya diputar sesudah ucapanmu, jadi jangan menulis liriknya)
+@main suit     (dia mengajak main suit; atau @main bola, kalau dia mengajak main lempar bola)
 Setiap kali dia menyebut niat seperti itu, sekecil apa pun ("aku mau tidur", "bentar, mandi dulu", "oke lanjut skripsi"),
 SELALU tulis @niat. HAL ditulis sebagai kata kerja singkat, misalnya: tidur, mandi, lanjut skripsi. Itu cara kamu
 mengingatnya; programnya memberi tahu kalau dia melanggar.
