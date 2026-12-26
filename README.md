@@ -93,6 +93,17 @@ Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru 
 
 **Buku harian dari sudut pandangnya.** Tiap malam proses Claude tersendiri menulis beberapa kalimat dari hitungan kegiatan dan potongan obrolan hari itu, yang sebelumnya memang sudah dikirim ke Claude saat mengobrol. Hasilnya di `.diari.json`, paling banyak 90 halaman, dan sesekali diungkitnya. Hitungan begadang dan "berapa hari yang lalu" dihitung kode.
 
+**Keakraban yang tumbuh pelan.** Hubungannya melewati empat tahap: masih canggung, mulai akrab, sudah terbiasa, dan sangat akrab. `saga/akrab.py` menghitungnya dari hari yang sungguh kalian lewati bersama (mengobrol, bermain, mengelus, berterima kasih). Tiap hari ada jatahnya, jadi tidak bisa dikebut; tahap terakhir butuh setidaknya 15 hari. Tahapnya tidak turun kalau dia diusili atau lama ditinggal.
+
+| Yang berubah | Canggung | Sangat akrab |
+|---|---|---|
+| Cara bicara | Sopan, pakai です・ます | Spontan, meledek, pedulinya diucapkan terang-terangan |
+| Seruan rekaman | "I-iya. Ada perlu apa?" | "Pas banget, aku udah ngerasa bakal dipanggil." |
+| Gerak | Membuang muka, lebih sering bersembunyi, tidak mendekat | Menghampiri kursor, manja saat dielus, lebih lincah |
+| Bahan obrolan | Belum menggoda | Mengungkit lelucon kalian dan memakai panggilan khusus |
+
+Lelucon dan panggilannya diusulkan Claude lewat `@lelucon` dan `@panggilan`, lalu diperiksa kode seperti ingatan yang lain. Julukan karangannya baru boleh sejak tahap ketiga; "panggil aku Bos" selalu dituruti. Semuanya di `.akrab.json`, terlihat dan bisa dihapus lewat klik kanan, **Ingatan dan pengingat**.
+
 **Suit yang jujur.** Tangannya diacak program sebelum tombol pilihanmu muncul, dan pemenangnya dihitung program. Claude tidak ikut campur, jadi dia tidak bisa curang.
 
 **Ingatan yang tidak bisa dititipi orang lain.** Claude tidak menulis ke ingatan secara langsung. Dia mengusulkan lewat baris seperti `@pengingat 19:00 | makan malam`, lalu kode biasa yang memeriksa dan menyimpannya di `.ingatan.json`. Usulan hanya diterima dari ucapanmu; jawaban atas potret layar atau judul jendela tidak bisa mengubah ingatan, dan kata sandi ditolak. Kalau dia mengaku akan mengingatkan tanpa benar-benar mencatat, programnya memberi tahu kamu. Pengingat tetap berbunyi walau Claude sedang tidak bisa dihubungi, asalkan laptopnya menyala.

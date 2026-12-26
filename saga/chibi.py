@@ -64,6 +64,7 @@ class GerakChibi:
         self.dielus = self.terbentur = False
         self.pusing = self.ngambek = -1.0       # berlangsung sampai saat ini
         self.hati = 0.0                         # -1 sebal .. 1 senang, menurut perlakuan yang diterimanya
+        self.akrab = 1                          # 0 canggung .. 3 sangat akrab (akrab.py); chibi web selalu 1
         self.ditinggal = self.sapa = False      # ditinggal: laptopnya tidak disentuh
         self.gaya_elus = None
         self.kegiatan = self.kegiatan_lalu = None
@@ -255,6 +256,8 @@ class GerakChibi:
     def mulai_dielus(self):
         """Tanggapannya tergantung suasana hati, dan tidak sama dua kali berturut-turut."""
         pilihan = {"sebal": ("tolak", "tolak", "tersipu"), "biasa": ("tersipu", "goyang", "buang_muka"), "senang": ("tersipu", "goyang", "manja", "lompat")}[self.suasana]
+        if self.suasana == "biasa":
+            pilihan = (("tersipu", "buang_muka"), pilihan, (*pilihan, "manja"), (*pilihan, "manja", "lompat"))[self.akrab]
         self.gaya_elus = self.acak.choice([p for p in pilihan if p != self.gaya_elus] or pilihan)
         self.rasakan(.22)
         if self.gaya_elus == "tolak":
@@ -270,7 +273,7 @@ class GerakChibi:
         """Dicolek terus: ngambek, lalu menjauh, bersembunyi, atau menghentak-hentak di tempat."""
         self.ngambek = self.t + NGAMBEK
         self.hentak = self.t
-        self.rasakan(-.3)
+        self.rasakan(-.3 if self.akrab < 3 else -.2)        # teman dekat lebih tahan diusili
         if self.tetap or self.di_udara or self.keadaan in ("diseret", "intip", "panjat", "gantung"):
             return
         r = self.acak.random()
@@ -369,15 +372,15 @@ class GerakChibi:
         if lain and self.acak.random() < .4:
             return self.naik(self.acak.choice(lain))
         ulah = self.acak.random()
-        if ulah < (.3 if self.hati < -.35 else .16):
+        if ulah < (.3 if self.hati < -.35 else .16 if self.akrab else .24):
             return self.bersembunyi(self.acak.choice(self.tempat_sembunyi()))
         if ulah > .88 and (self.alas or self.langit):
             return self.gantung() if self.alas else self.panjat()
         if self.alas and (b - a < 300 * self.skala or self.acak.random() < .25):
             return self.turun()
-        self.sapa = self.acak.random() < {"senang": .5, "biasa": .2, "sebal": 0.}[self.suasana]       # menghampiri kursor
+        self.sapa = self.acak.random() < {"senang": .5, "biasa": (0., .2, .35, .5)[self.akrab], "sebal": 0.}[self.suasana]       # menghampiri kursor
         x = self.kursor + self.acak.choice((-1, 1)) * 230 * self.skala if self.sapa else self.acak.uniform(a, b)
-        self.sapa &= self.hati > .35
+        self.sapa &= self.hati > .35 or self.akrab >= 3
         if abs(x - self.x) < (b - a) * .08:
             x = self.x + math.copysign((b - a) * .2, (a + b) / 2 - self.x)
         self.pergi_ke(x, self.acak.random() < .3)

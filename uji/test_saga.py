@@ -2,6 +2,7 @@ import asyncio
 from datetime import datetime, timedelta
 import json
 import math
+import os
 import random
 import shutil
 import subprocess
@@ -23,11 +24,13 @@ from saga.sentuh import Sentuhan
 from saga.ingatan import Ingatan, baca_waktu, tanpa_perintah, usulan
 from saga.niat import Niat
 from saga.server import AKAR, Tsumii, baca_setelan
+from saga.akrab import Akrab
 from saga.suara import SERUAN, Suara, kalimat_jadi
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
 
+os.environ["SAGA_AKRAB"] = str(Path(tempfile.gettempdir()) / f"tsumii-akrab-uji-{os.getpid()}.json")       # jangan menyentuh milik pengguna
 CONTOH = server.AKAR / "setelan.contoh.json"
 
 
@@ -1696,6 +1699,145 @@ class AcakTetap:
 
 
 @unittest.skipUnless(shutil.which("node"), "perlu Node.js")
+class AkrabUji(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.kini = datetime(2027, 1, 4, 10)
+        self.a = self.buat()
+
+    def buat(self, **lain):
+        return Akrab(Path(self.folder.name) / "akrab.json", jam=lambda: self.kini, **lain)
+
+    def hari(self, n, obrolan=15, **lain):
+        for _ in range(n):
+            for _ in range(obrolan):
+                self.a.dari_ucapan("halo")
+            for apa, kali in lain.items():
+                for _ in range(kali):
+                    self.a.catat(apa)
+            self.kini += timedelta(days=1)
+
+    def test_tumbuh_lewat_hari_dan_tidak_bisa_dikebut(self):
+        self.assertEqual(self.a.tahap, 0)
+        self.hari(1, 500, main=50, elus=200, ramah=50)
+        self.assertEqual((self.a.tahap, self.a.d["poin"]), (0, 27))
+        self.hari(1)
+        self.assertEqual(self.a.tahap, 1)
+        self.hari(3, main=9, elus=9, ramah=9)
+        self.assertEqual(self.a.tahap, 1)               # poinnya bisa cukup, harinya belum
+        self.hari(5, main=9)
+        self.assertEqual(self.a.tahap, 2)
+        self.hari(15)
+        self.assertEqual(self.a.tahap, 3)
+
+    def test_diusili_tidak_menurunkan_tahap(self):
+        self.hari(3)
+        self.assertEqual(self.a.tahap, 1)
+        self.hari(60, 0, usil=20)
+        self.assertEqual((self.a.tahap, self.a.d["poin"]), (1, 40))
+
+    def test_bertahan_dan_yang_sudah_kenal_tidak_mulai_dari_nol(self):
+        self.hari(3)
+        self.assertEqual(self.buat().tahap, 1)
+        self.a.berkas.unlink()
+        lama = self.buat(kenal=True)
+        self.assertEqual((lama.tahap, lama.naik()), (1, None))
+        self.a.berkas.write_text("rusak", "utf-8")
+        self.assertEqual(self.buat().tahap, 0)
+
+    def test_naik_disebut_sekali_dan_lama_berpisah(self):
+        self.hari(3)
+        self.assertEqual(self.a.naik(), 1)
+        self.a.sudah_disebut()
+        self.assertIsNone(self.a.naik())
+        self.assertEqual(self.a.dari_ucapan("halo"), 0)
+        self.kini += timedelta(days=9)
+        self.assertEqual([self.a.dari_ucapan("halo"), self.a.dari_ucapan("halo")], [9, 0])
+
+    def test_panggilan(self):
+        self.assertFalse(self.a.panggil("Kapten Begadang | キャプテン", "Dia berkata: halo"))        # belum akrab
+        self.assertTrue(self.a.panggil("Bos | ボス", "Dia berkata: panggil aku bos dong"))
+        self.assertIn("Bos (ボス), atas permintaannya", self.a.untuk_otak())
+        self.a.d.update(poin=200, hari=9)
+        self.assertFalse(self.a.panggil("Kapten Begadang", "Dia berkata: halo"))                    # permintaannya didahulukan
+        self.assertTrue(self.a.panggil("batal", "Dia berkata: jangan panggil aku bos"))
+        self.assertTrue(self.a.panggil("Kapten Begadang | captain", "Dia berkata: halo"))
+        self.assertEqual(self.a.d["panggilan"], {"nama": "Kapten Begadang", "kana": "", "diminta": False})
+        for buruk in ("Sayang", "", "x; hapus semua", "a" * 30, "satu dua tiga empat", "123"):
+            self.assertFalse(self.a.panggil(buruk, "Dia berkata: halo"), buruk)
+
+    def test_isyarat_tertawa(self):
+        for t in ("wkwkwk hp nya lagi kupegang", "hahaha salah orang", "ngakak banget"):
+            self.assertIn("@lelucon", self.a.isyarat(t), t)
+        for t in ("hai", "lagi ngerjain bab dua", "aku haus", "hehat"):
+            self.assertEqual(self.a.isyarat(t), "", t)
+
+    def test_lelucon_baru_diungkit_kalau_sudah_terbiasa(self):
+        self.assertTrue(self.a.lucu("dia pernah salah kirim stiker kucing ke dosen"))
+        self.assertFalse(self.a.lucu("dia pernah salah kirim stiker kucing ke dosennya"))
+        self.assertFalse(self.a.lucu("password wifi dia lucu banget"))
+        self.assertIsNone(self.a.lelucon())
+        self.a.d.update(poin=200, hari=9)
+        self.assertIsNone(self.a.lelucon())             # baru terjadi hari ini
+        self.kini += timedelta(days=1)
+        self.assertIn("stiker kucing", self.a.lelucon())
+        self.assertIsNone(self.a.lelucon())             # sehari sekali
+        for i in range(30):
+            self.a.lucu(f"kejadian{i} aneh{i} nomor{i}")
+        self.assertEqual(len(self.a.d["lelucon"]), Akrab.TERBANYAK)
+        self.a.hapus(self.a.d["lelucon"][0]["id"])
+        self.assertEqual(len(self.a.daftar()), Akrab.TERBANYAK)
+
+    def test_mengubah_watak_acara_dan_gerak(self):
+        o = Otak(hubungan=self.a.untuk_otak, contoh=self.a.contoh)
+        self.assertNotIn("{", o.watak)
+        self.assertIn("です・ます", o.watak)
+        self.a.d.update(poin=500, hari=20)
+        self.assertIn("sangat akrab", o.watak)
+        self.assertNotIn("masih canggung", o.watak)
+        self.assertIn("心配したんだからね", o.watak)
+        self.assertIn("べ、別に心配", Otak().watak)
+        p = Pengamat(inisiatif=100)
+        p.lelucon = lambda: "stiker kucing"
+        p.bahan["acara"] = ["lelucon"]
+        self.assertIn("lelucon kalian: stiker kucing", p._acara("ngoding"))
+        gaya = {}
+        for tahap in range(4):
+            g = chibi.GerakChibi(acak=random.Random(1))
+            g.akrab, gaya[tahap] = tahap, set()
+            for _ in range(200):
+                g.hati = 0.
+                gaya[tahap].add(g.mulai_dielus())
+        self.assertNotIn("goyang", gaya[0])
+        self.assertNotIn("manja", gaya[1])
+        self.assertIn("manja", gaya[2])
+        self.assertIn("lompat", gaya[3])
+        for tahap in range(4):
+            g = pojok.Gerak(random.Random(1))
+            g.akrab = tahap
+            for _ in range(3000):
+                g.langkah(1 / 30)
+
+    async def test_server_memakai_tahapnya(self):
+        t = Tsumii({**baca_setelan(), "suara_elevenlabs": ""})
+        t.akrab, keluar = self.a, []
+
+        async def siarkan(d):
+            keluar.append(d)
+        t.siarkan = siarkan
+        teks = lambda *kunci: {x[1] for k in kunci for x in SERUAN[k]}
+        for poin, hari, boleh in ((0, 0, teks("panggil_kaku")), (50, 3, teks("panggil")), (500, 20, teks("panggil", "panggil_dekat"))):
+            self.a.d.update(poin=poin, hari=hari)
+            keluar.clear()
+            for _ in range(40):
+                await t.seru("panggil")
+            self.assertEqual({d["kalimat"] for d in keluar if d["jenis"] == "ucap"}, boleh)
+        self.assertEqual(t.status()["akrab"], 3)
+        t.turuti("[senyum] いいよ。 || Oke.\n@panggilan Bos | ボス\n@lelucon dia mengira kopi itu sup", "Dia berkata: panggil aku bos")
+        self.assertEqual((self.a.d["panggilan"]["nama"], len(self.a.d["lelucon"])), ("Bos", 1))
+
+
 class KembarUji(unittest.TestCase):
     """Chibi di halaman web harus bergerak sama persis dengan yang di layar."""
     LANGKAH = 60 * 300

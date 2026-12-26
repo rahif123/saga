@@ -63,6 +63,16 @@ SERUAN = {
     "suit_batal": [("なに、やらないの？", "Apa, nggak jadi?", "kesal")],
     "bola": [("ボール！？……べ、別に遊びたいわけじゃないけど。", "Bola?! ...B-bukannya aku pengen main, ya.", "senyum"), ("ほら、投げて投げて！", "Ayo, lempar, lempar!", "tertawa")],
     "bola_selesai": [("はぁ、疲れた……。ちょっとだけ楽しかった。", "Hah, capek... Lumayan seru sih.", "malu"), ("もう走れない……休憩！", "Udah nggak kuat lari... istirahat!", "ngantuk")],
+    # Menurut keakraban: "_kaku" menggantikan yang biasa selagi canggung, "_dekat" menambahnya sejak kalian terbiasa.
+    "bangun_kaku": [("あ……こんにちは。今日も、来たんですね。", "Ah... halo. Hari ini datang juga, ya.", "malu"), ("お、おはようございます。……えっと、よろしく。", "S-selamat datang. ...Anu, mohon bantuannya.", "malu")],
+    "panggil_kaku": [("は、はい。何か用ですか？", "I-iya. Ada perlu apa?", "kaget"), ("えっと……私、ですか？", "Anu... aku, ya?", "malu")],
+    "elus_kaku": [("えっ……あの、急に触らないでください。", "Eh... anu, jangan pegang tiba-tiba, ya.", "malu"), ("な、何ですか、いきなり。", "A-ada apa ini, tiba-tiba.", "kaget")],
+    "goda_kaku": [("や、やめてください。", "T-tolong jangan begitu.", "khawatir"), ("あの……怒りますよ？", "Anu... aku bisa marah, lho?", "kesal")],
+    "bangun_dekat": [("おかえり。……今の、聞かなかったことにして。", "Selamat datang kembali. ...Yang barusan, anggap nggak dengar.", "malu"),
+                     ("やっと来た！話したいこと、いっぱいあるんだから。", "Akhirnya datang! Banyak yang mau kuceritain, tau.", "tertawa")],
+    "panggil_dekat": [("はいはい、今度は何？", "Iya, iya. Sekarang apa lagi?", "senyum"), ("ちょうど、呼ばれる気がしてた。", "Pas banget, aku udah ngerasa bakal dipanggil.", "senyum")],
+    "elus_dekat": [("……もう、好きにすれば？", "...Ya udah, terserah kamu deh.", "malu"), ("そこ、もうちょっと右。", "Situ, agak ke kanan dikit.", "senyum")],
+    "goda_dekat": [("またそれ？ほんと、飽きないわね。", "Itu lagi? Nggak ada bosennya ya kamu.", "kesal"), ("はいはい、構ってほしいのね。", "Iya, iya, lagi minta ditemenin, ya.", "senyum")],
     "jatuh": [("きゃっ！", "Kyaa!", "kaget"), ("ちょっと、動かさないで！", "Hei, jendelanya jangan digeser!", "kesal")],
 }
 

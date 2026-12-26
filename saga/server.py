@@ -14,6 +14,7 @@ from datetime import datetime
 from aiohttp import WSMsgType, web
 
 from . import awal, diari, harian, lagu, pantau, permainan
+from .akrab import TAHAP, Akrab
 from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
 from .niat import Niat
@@ -49,8 +50,9 @@ class Tsumii:
         self.s = setelan
         self.buku = Ingatan(AKAR / os.environ.get("SAGA_INGATAN", ".ingatan.json"))
         self.harian = harian.Harian(AKAR / os.environ.get("SAGA_HARIAN", ".harian.json"))
+        self.akrab = Akrab(AKAR / os.environ.get("SAGA_AKRAB", ".akrab.json"), kenal=bool(self.buku.d["obrolan"]))
         self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"],
-                         setelan["bahasa_suara"], self.buku)
+                         setelan["bahasa_suara"], self.buku, self.akrab.untuk_otak, self.akrab.contoh)
         self.diari = diari.Diari(AKAR / os.environ.get("SAGA_DIARI", ".diari.json"), self.harian, self.buku)
         self.menulis = None     # tugas menulis buku harian
         self.fokus = None
@@ -60,7 +62,7 @@ class Tsumii:
         self.baru_nyanyi = ""
         self.suara = Suara(setelan)
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
-        self.pengamat.kenangan = self.diari.kenangan
+        self.pengamat.kenangan, self.pengamat.lelucon = self.diari.kenangan, self.akrab.lelucon
         self.laptop = Laptop() if setelan["peka_laptop"] else None
         self.tertunda = []      # (kejadian laptop, kedaluwarsanya) yang menunggu dia selesai bicara
         self.kabar_lewat = []   # yang terjadi tanpa Claude, untuk diceritakan pada obrolan berikutnya
@@ -159,11 +161,13 @@ class Tsumii:
 
     async def tanggapi(self, teks, pesan):
         """Ucapan atau ketikan pengguna. Suit dan bola dijalankan program; sisanya untuk Claude."""
+        if pisah := self.akrab.dari_ucapan(teks):
+            self.kabar_lewat.append(f"(Kalian baru bertemu lagi sesudah {pisah} hari. Akui dengan gengsi bahwa kamu sadar, tanpa membuatnya merasa bersalah.)")
         if self.suit and (tangan := permainan.baca_tangan(teks)):
             return await self.adu_suit(tangan)
         if (apa := permainan.ajakan(teks)) in ("suit", "bola") and await self.mulai_main(apa):
             return
-        self.mulai_bicara(pesan, dari_pengguna=True, lihat=pantau.minta_dilihat(teks))
+        self.mulai_bicara(pesan + self.akrab.isyarat(teks), dari_pengguna=True, lihat=pantau.minta_dilihat(teks))
 
     async def mulai_main(self, apa):
         """True bila permainannya dimulai."""
@@ -172,6 +176,7 @@ class Tsumii:
                 await self.seru(apa)
             return True
         if apa == "tebak":
+            self.akrab.catat("main")
             await self.suruh_telinga(obrolan=True)
             self.mulai_bicara("Dia berkata: Main tebak-tebakan yuk! Kamu yang kasih teka-tekinya. (Pilih satu benda, hewan, atau makanan yang belum pernah kamu pakai, "
                               "beri dua petunjuk yang masuk akal dalam dua baris, jangan sebut jawabannya. Bukan plesetan kata. Sesudah itu nilai tebakannya dengan jujur.)", dari_pengguna=True)
@@ -184,6 +189,7 @@ class Tsumii:
         if apa == "suit":
             await self.buka_suit()
         else:
+            self.akrab.catat("main")
             self.kabar_lewat.append("(Barusan kalian main lempar bola di layar.)")
             await self.siarkan({"jenis": "main", "apa": "bola"})
         await self.suruh_telinga(obrolan=True)
@@ -199,6 +205,7 @@ class Tsumii:
             return
         aku, hasil = self.suit.tangan, self.suit.adu(kamu)
         self.buku.d["suit"] = skor = permainan.catat_skor(self.buku.d.get("suit"), hasil)
+        self.akrab.catat("main")
         self.buku.obrolan(f"Kejadian: kalian main suit. Dia {kamu}, kamu {aku}.")
         self.kabar_lewat = [k for k in self.kabar_lewat if "suit" not in k] + [
             f"(Barusan kalian main suit; ronde terakhir dia {kamu}, kamu {aku}. Skor sejauh ini: dia menang {skor[0]}, kamu menang {skor[1]}, seri {skor[2]}.)"]
@@ -224,7 +231,7 @@ class Tsumii:
 
     async def tulis_diari(self, tanggal):
         """Proses Claude tersendiri, supaya tidak ikut masuk ke obrolan dan tidak membuatmu menunggu."""
-        otak = Otak(self.s["model"], self.s["nama_pengguna"], self.s["nama_karakter"], self.s["bahasa_suara"])
+        otak = Otak(self.s["model"], self.s["nama_pengguna"], self.s["nama_karakter"], self.s["bahasa_suara"], hubungan=self.akrab.untuk_otak, contoh=self.akrab.contoh)
         otak.disegarkan = float("inf")          # sekali pakai: jangan menyiapkan sesi berikutnya
         try:
             teks = []
@@ -261,7 +268,7 @@ class Tsumii:
     def status(self):
         return {"jenis": "layar", "nama": self.s["nama_karakter"], "memantau": self.memantau,
                 "aktivitas": self.aktivitas.untuk_layar() if self.aktivitas else None,
-                "lama": int(self.pengamat.lama()), "fokus": self.fokus.sisa() if self.fokus else 0}
+                "lama": int(self.pengamat.lama()), "fokus": self.fokus.sisa() if self.fokus else 0, "akrab": self.akrab.tahap}
 
     def mulai_fokus(self, menit, kerja=""):
         self.fokus = pantau.Fokus(menit, kerja[:80]) if menit else None
@@ -271,6 +278,8 @@ class Tsumii:
         if apa not in DISENTUH:
             return
         self.sentuhan, self.suasana = [*self.sentuhan, apa][-20:], suasana
+        if apa in ("elus", "goda", "pusing"):
+            self.akrab.catat("elus" if apa == "elus" else "usil")
         self.pengamat.hening_sejak = time.monotonic()
         if self.didengar or self.tugas and not self.tugas.done() or time.monotonic() - self.seruan_pada < 3:
             return
@@ -289,7 +298,9 @@ class Tsumii:
             await self.seru("bangun")
 
     async def seru(self, apa, awalan=""):
-        ada = self.suara.seruan.get(self.suara.sumber, {}).get(apa) or [(*x, None) for x in SERUAN[apa]]
+        rekaman, tahap = self.suara.seruan.get(self.suara.sumber, {}), self.akrab.tahap
+        pakai = [f"{apa}_kaku"] if tahap == 0 and f"{apa}_kaku" in SERUAN else [apa, f"{apa}_dekat"] if tahap >= 2 and f"{apa}_dekat" in SERUAN else [apa]
+        ada = [x for a in pakai for x in rekaman.get(a, ())] or [(*x, None) for a in pakai for x in SERUAN[a]]
         ucapan, subtitle, ekspresi, mp3 = random.choice([x for x in ada if x[1] != self.seruan_lalu] or ada)
         self.seruan_lalu, self.nomor = subtitle, self.nomor + 1
         await self.siarkan({"jenis": "ucap", "id": self.nomor, "ekspresi": ekspresi, "kalimat": awalan + subtitle, "akhir": False,
@@ -348,6 +359,8 @@ class Tsumii:
                 berhasil = self.buku.lupakan(isi, pesan)
                 if berhasil and re.search(r"\bsemua", isi, re.I):
                     self.diari.kosongkan()
+                    self.akrab.kosongkan()
+                    self.otak.segarkan()
                 kabar.append("Sudah kulupakan." if berhasil else
                              "Belum ada yang kuhapus. Cek lewat klik kanan, Ingatan dan pengingat.")
             elif perintah == "pengingat":
@@ -365,6 +378,10 @@ class Tsumii:
                     kabar.append("Mode fokus dihentikan")
             elif perintah == "niat":
                 self.niat.pasang(isi)
+            elif perintah == "panggilan":
+                self.akrab.panggil(isi, pesan)
+            elif perintah == "lelucon":
+                self.akrab.lucu(isi)
             elif perintah == "nyanyi":
                 self.mau_nyanyi = isi
         if MINTA_DIINGATKAN.search(pesan) and not diingatkan and "?" not in teks:
@@ -538,8 +555,16 @@ class Tsumii:
                 self.aktivitas and self.aktivitas.kategori == "main game"):
             self.rangkum()
             return
+        if not f and (n := self.akrab.naik()) and pantau.lama_diam() < 60 and self.pengamat.jam() - self.pengamat.hening_sejak > 20:
+            self.mulai_bicara(f"<kejadian>Kamu baru sadar kalian makin akrab. {TAHAP[n][3]} Ucapkan satu atau dua kalimat yang menunjukkan perubahan itu secara halus, "
+                              "misalnya hal kecil yang kini terasa biasa. Jangan mengumumkannya, jangan menyebut tahap, dan jangan memberi julukan baru sekarang.</kejadian>", sesudah=self.makin_akrab)
+            return
         if (not self.menulis or self.menulis.done()) and pantau.lama_diam() > 15 and (t := self.diari.perlu_ditulis(self.s["jam_rangkuman"])):
             self.menulis = asyncio.create_task(self.tulis_diari(t))
+
+    def makin_akrab(self):
+        self.akrab.sudah_disebut()
+        self.otak.segarkan()
 
     async def jaga_waktu(self):
         n = 0
@@ -639,14 +664,14 @@ async def ws_masuk(req):
                                   " sangat singkat.</kejadian>")
             elif jenis in ("ingatan", "hapus"):
                 if jenis == "hapus":
-                    if d.get("apa") in ("harian", "diari"):
+                    if d.get("apa") in ("harian", "diari", "akrab"):
                         getattr(saga, d["apa"]).hapus(d.get("id"))
                     else:
                         saga.buku.hapus(d.get("apa"), d.get("id"))
                 elif d.get("hanya") == "diari" and saga.diari.d["halaman"]:
                     asyncio.create_task(saga.seru("diari"))
                 await ws.send_json({"jenis": "ingatan", "hanya": d.get("hanya"), "diari": saga.diari.daftar(), "catatan": saga.buku.d["catatan"], "pengingat": saga.buku.d["pengingat"],
-                                    "harian": saga.harian.daftar()})
+                                    "harian": saga.harian.daftar(), "akrab": saga.akrab.daftar()})
             elif jenis == "sentuh":
                 await saga.tersentuh(d.get("apa"), d.get("suasana"))
             elif jenis == "rangkuman":

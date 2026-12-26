@@ -62,6 +62,9 @@ TINGKAH = {
                                  "px": 1.2 * math.sin(4 * math.pi * jepit((p - .5) / .35, 0, 1))}),
 }
 SANTAI = ["condong_kiri", "condong_kanan", "tengok", "miring", "angguk", "tengok", "regang", "sembunyi", "lompat"]
+# Makin akrab makin lincah; selagi canggung dia lebih sering membuang muka. Kuncinya tahap di akrab.py, 1 = biasa.
+SANTAI_AKRAB = {0: (["tengok", "miring", "angguk", "buang_muka", "buang_muka", "sembunyi"], 1.3), 1: (SANTAI, 1.), 2: ([*SANTAI, "lompat"], .85),
+                3: ([*SANTAI, "lompat", "lompat", "tengok"], .65)}
 SAAT_BICARA = {"netral": "angguk", "kesal": "geleng", "malu": "buang_muka", "senyum": "lompat", "tertawa": "lompat",
                "kaget": "lompat", "khawatir": "miring", "ngantuk": "condong_kiri"}
 
@@ -89,6 +92,7 @@ class Gerak:
         self.naik = [780.0, 0.0]                # muncul dari bawah: posisi, laju
         self.pergi = False
         self.tarik = 0.0                        # condong karena diseret
+        self.akrab = 1
 
     def ekspresi(self, nama, lakukan=False):
         nama = nama if nama in EKSPRESI else "netral"
@@ -111,9 +115,9 @@ class Gerak:
 
         if self.tingkah and t - self.tingkah[1] >= TINGKAH[self.tingkah[0]][0]:
             self.tingkah = None
-            self.berikut = t + self.acak.uniform(4, 11)
+            self.berikut = t + self.acak.uniform(4, 11) * SANTAI_AKRAB[self.akrab][1]
         if not self.tingkah and not self.sibuk and not self.mau_tidur and t > self.berikut:
-            self.lakukan(self.acak.choice(SANTAI))
+            self.lakukan(self.acak.choice(SANTAI_AKRAB[self.akrab][0]))
         g = collections.defaultdict(float)
         if self.tingkah:
             lama, f = TINGKAH[self.tingkah[0]]
@@ -616,7 +620,8 @@ class Pojok:
         if not self.chibi:
             self.ingat["x"] = 1.0 if self.ingat["x"] > .5 else 0.0
         self.simpan()
-        nama, self.gerak = self.gerak.nama, chibi.GerakChibi() if self.chibi else Gerak()
+        nama, akrab, self.gerak = self.gerak.nama, self.gerak.akrab, chibi.GerakChibi() if self.chibi else Gerak()
+        self.gerak.akrab = akrab
         self.gerak.nama, self.pijak, self.kotak_alas = nama, 0, None
         self.siapkan_ukuran()
         if self.chibi:
@@ -876,7 +881,8 @@ class Pojok:
         j.bind("<Escape>", lambda _: j.destroy())
         bagian = (("Buku harian Tsumii (rahasia, katanya)", "diari", "Belum ada. Dia menulis tiap malam sesudah kamu cukup lama di laptop."),)
         if d.get("hanya") != "diari":
-            bagian = (("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
+            bagian = (("Hubungan kalian", "akrab", ""),
+                      ("Pengingat", "pengingat", "Belum ada. Coba bilang: ingetin aku makan jam 7 malam."),
                       ("Yang kuingat tentangmu", "catatan", "Belum ada. Ceritakan sesuatu tentang dirimu."),
                       ("Lama kegiatanmu", "harian", "Belum ada."), *bagian)
         for judul, apa, kosong in bagian:
@@ -885,7 +891,7 @@ class Pojok:
                 baris = tk.Frame(isi, bg="#262438")
                 baris.pack(fill="x", pady=2)
                 teks = kosong if x is None else x["teks"] if apa != "pengingat" else f"{x['kapan'][8:10]}/{x['kapan'][5:7]} {x['kapan'][11:16].replace(':', '.')}  {x['teks']}"
-                if x:
+                if x and "id" in x:
                     tk.Button(baris, text="Hapus", relief="flat", bg="#3a3656", fg="#ffffff", activebackground="#a78be0", font=("Segoe UI", 9), cursor="hand2",
                               command=lambda x=x, apa=apa: self.s.kirim(jenis="hapus", apa=apa, id=x["id"], hanya=d.get("hanya"))).pack(side="right", padx=(10, 6))
                 tk.Label(baris, text=teks, bg="#262438", fg="#ffffff" if x else "#a9a6bd", font=("Segoe UI", 11), wraplength=400, justify="left").pack(side="left", anchor="w")
@@ -976,6 +982,7 @@ class Pojok:
             self.akar.destroy()
         elif jenis == "layar":
             self.memantau, self.fokus = d.get("memantau", self.memantau), d.get("fokus", 0)
+            self.gerak.akrab = int(jepit(d.get("akrab", 1), 0, 3))
         elif jenis == "ingatan":
             self.buka_ingatan(d)
         elif jenis == "pintasan":
