@@ -17,10 +17,19 @@ LAJU = 24000
 KERAS, LIRIH = .15, .04     # lirih dipakai selagi mik menyala: musik yang keras menenggelamkan suaramu saat menyela
 
 
+def _lirik(berkas):
+    """Lirik berjalan untuk lagu pribadi, dari berkas .json bernama sama: {"lirik": [[detik, Jepang, Indonesia]], "selesai": detik}."""
+    try:
+        d = json.loads(berkas.with_suffix(".json").read_text("utf-8"))
+        return {"lirik": [[float(t), str(a), str(b)] for t, a, b in d["lirik"]], "selesai": float(d["selesai"])}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
 def daftar():
     """[{"judul", "berkas", "lirik"?, "selesai"?}]"""
     if PRIBADI.is_dir():
-        milik = [{"judul": " ".join(re.sub(r"\[[^\]]*\]|\([^)]*\)|_", " ", f.stem).split()) or f.stem, "berkas": f}
+        milik = [{"judul": " ".join(re.sub(r"\[[^\]]*\]|\([^)]*\)|_", " ", f.stem).split()) or f.stem, "berkas": f, **_lirik(f)}
                  for f in sorted(PRIBADI.rglob("*")) if f.suffix.lower() in AUDIO]
         if milik:
             return milik

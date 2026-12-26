@@ -1092,9 +1092,11 @@ class LaguUji(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             (Path(t) / "Lagu_Santai (acoustic) [abc123].mp3").write_bytes((lagu.BAWAAN / "ramen-jam-dua.mp3").read_bytes())
             (Path(t) / "catatan.txt").write_text("x")
+            (Path(t) / "Lagu_Santai (acoustic) [abc123].json").write_text('{"lirik": [[1, "あ", "satu"]], "selesai": 3}', "utf-8")
             with mock.patch.object(lagu, "PRIBADI", Path(t)):
                 ada = lagu.daftar()
             self.assertEqual([d["judul"] for d in ada], ["Lagu Santai"])
+            self.assertEqual((ada[0]["lirik"], ada[0]["selesai"]), ([[1, "あ", "satu"]], 3))
             self.assertAlmostEqual(lagu.siapkan(ada[0], 5)[1], 5, places=1)
         self.assertIn("lagu-pribadi/", (AKAR / ".gitignore").read_text("utf-8").splitlines())
 

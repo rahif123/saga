@@ -91,7 +91,7 @@ Tsumii tidak menunggu ditanggapi. Kira-kira tiap 2,5 menit dia melakukan sesuatu
 
 **Menagih janji.** "Aku mau tidur" dicatat Claude sebagai `@niat tidur | pergi`, lalu `saga/niat.py` yang menentukan kapan itu dilanggar: malah membuka hiburan, balik lagi setelah pergi sebentar, atau 10 menit kemudian masih di depan laptop. Tagihannya paling banyak tiga kali, dan tetap teringat walau laptopnya sempat dimatikan. Dalam uji, 21 dari 21 ucapan (termasuk yang mengecoh, seperti "aku nggak mau tidur") ditangani dengan benar.
 
-**Menyanyi.** Tiga lagu akustik di `web/lagu` orisinal: lirik, melodi, dan petikan gitarnya ditulis untuk proyek ini di [`alat/buat_lagu.py`](alat/buat_lagu.py). VOICEVOX menyanyikan melodinya, lalu warna suaranya digeser ke suara Kanon dengan vocoder WORLD. Kalau kamu mengisi folder `lagu-pribadi`, yang diputar hanya isi folder itu (90 detik pertama, atur lewat `detik_lagu`); folder itu tidak ikut ke Git. Selagi mik menyala dia menyanyi lebih pelan, tetapi musik yang terus berbunyi tetap bisa menenggelamkan suaramu saat menyela.
+**Menyanyi.** Tiga lagu akustik di `web/lagu` orisinal: lirik, melodi, dan petikan gitarnya ditulis untuk proyek ini di [`alat/buat_lagu.py`](alat/buat_lagu.py). VOICEVOX menyanyikan melodinya, lalu warna suaranya digeser ke suara Kanon dengan vocoder WORLD. Kalau kamu mengisi folder `lagu-pribadi`, yang diputar hanya isi folder itu (90 detik pertama, atur lewat `detik_lagu`); folder itu tidak ikut ke Git. Lirik berjalannya bisa ditambahkan lewat berkas `.json` bernama sama. Selagi mik menyala dia menyanyi lebih pelan, tetapi musik yang terus berbunyi tetap bisa menenggelamkan suaramu saat menyela.
 
 ### Subtitle
 
