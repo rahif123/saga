@@ -11,12 +11,14 @@ from pathlib import Path
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from saga import awal, chibi, pantau, pojok, server, telinga
+from saga import awal, chibi, lagu, pantau, pojok, server, telinga
 from saga.harian import MINTA, Harian, sebut_lama
 from saga.jendela import tepi_tampak
 from saga.sentuh import Sentuhan
 from saga.ingatan import Ingatan, baca_waktu, tanpa_perintah, usulan
-from saga.suara import Suara, kalimat_jadi
+from saga.niat import Niat
+from saga.server import AKAR, Tsumii, baca_setelan
+from saga.suara import SERUAN, Suara, kalimat_jadi
 from saga.otak import EKSPRESI, Otak, baris_jadi, bingkai_layar, urai
 from saga.pantau import Aktivitas, Pengamat, saring
 
@@ -79,34 +81,48 @@ class Komentar(unittest.TestCase):
     def test_larut(self):
         self.assertTrue(any("jam 1" in a for a in self.jalan("ngoding", 1000, pukul=1)))
 
-    def test_membuka_obrolan_lalu_surut(self):
+    def test_tetap_bicara_walau_tidak_dijawab(self):
         self.p = Pengamat(jeda=240, jam=lambda: self.t, inisiatif=100)
-        kapan = [i for i in range(4000) if self.jalan("browsing", 1)]
-        self.assertTrue(80 <= kapan[0] <= 121)
+        kapan = [i for i in range(6000) if self.jalan("browsing", 1)]
+        self.assertTrue(80 <= kapan[0] <= 131)
         selisih = [b - a for a, b in zip(kapan, kapan[1:])]
-        self.assertGreater(selisih[1], selisih[0])          # diabaikan: makin jarang
-        self.assertTrue(all(640 <= x <= 961 for x in selisih[2:]))
+        self.assertTrue(all(70 <= x <= 131 for x in selisih[:4]), selisih)
+        self.assertTrue(all(140 <= x <= 261 for x in selisih[4:]), selisih)
+
+    def test_acara_beragam_dan_tidak_berulang(self):
+        self.p = Pengamat(jeda=1e9, jam=lambda: self.t, inisiatif=100)
+        self.p.sudah.add("mulai")
+        hasil = self.jalan("browsing", 12000)[:len(pantau.ACARA) * 4]
+        self.assertEqual(hasil.count(pantau.NYANYI), 4)
+        cerita = [a.split("Bahannya: ")[1].split(". Buka")[0] for a in hasil if "Bahannya" in a]
+        self.assertEqual(len(cerita), 12)
+        self.assertEqual(len(set(cerita)), 12)
+
+    def test_tidak_menyanyi_di_atas_suara_lain(self):
+        self.p = Pengamat(jeda=1e9, jam=lambda: self.t, inisiatif=100)
+        self.assertNotIn(pantau.NYANYI, self.jalan("musik", 9000))
 
     def test_sadar_urutan_kegiatan(self):
         self.p = Pengamat(jeda=1e6, jam=lambda: self.t, inisiatif=400)
         self.p.catat_bicara()
         self.jalan("ngoding", 180)
-        a = self.jalan("browsing", 320)[0]
+        self.p.bahan["acara"] = ["cerita"]
+        a = self.jalan("browsing", 345)[0]
         self.assertIn("ngoding 3 menit, lalu browsing", a)
-        self.assertRegex(a, r"Sudah [5-8] menit")
+        self.assertRegex(a, r"Sudah [4-9] menit")
 
     def test_menyambung_obrolan_sekali(self):
         self.p = Pengamat(jeda=240, jam=lambda: self.t, inisiatif=100)
         self.p.catat_dijawab()
         self.assertEqual(self.jalan("browsing", 39), [])
         self.assertIn("Sambung", self.jalan("browsing", 2)[0])
-        self.assertEqual(self.jalan("browsing", 100), [])
+        self.assertEqual(self.jalan("browsing", 65), [])
 
     def test_tidak_membuka_obrolan_saat_sibuk(self):
         self.p = Pengamat(jeda=240, jam=lambda: self.t, inisiatif=100)
         self.assertEqual(self.jalan("ngobrol", 900), [])
         self.assertEqual(self.jalan("browsing", 900, rahasia=True), [])
-        self.assertEqual(self.jalan("browsing", 900, diam=200), [])
+        self.assertEqual(self.jalan("browsing", 900, diam=301), [])
 
     def test_kembali(self):
         self.jalan("ngoding", 30)
@@ -991,6 +1007,142 @@ class Tersentuh(unittest.IsolatedAsyncioTestCase):
         await s.bicara("Dia berkata: hai")
         self.assertIn("mengelus kepalamu 2 kali", terkirim[0])
         self.assertNotIn("mengelus", terkirim[1])
+
+
+
+class NiatUji(unittest.TestCase):
+    def setUp(self):
+        self.kini = datetime(2026, 12, 26, 23, 0)
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.buku = Ingatan(Path(self.folder.name) / "i.json", jam=lambda: self.kini)
+        self.n = Niat(self.buku, jam=lambda: self.kini)
+
+    def jalan(self, kategori, detik, diam=0):
+        """Jalankan sekian detik; kembalikan [(detik, alasan)] sambil menandai tiap tagihan sudah disampaikan."""
+        hasil = []
+        for i in range(detik):
+            self.kini += timedelta(seconds=1)
+            if a := self.n.amati(kategori, diam):
+                hasil.append((i, a))
+                self.n.ditagih()
+        return hasil
+
+    def test_katanya_mau_tidur_malah_main(self):
+        self.assertTrue(self.n.pasang("tidur | pergi"))
+        self.assertEqual(self.jalan("browsing", 90), [])
+        (kapan, a), = self.jalan("main game", 300)
+        self.assertLess(kapan, 30)
+        self.assertIn("mau tidur", a)
+        self.assertIn("main game", a)
+        self.assertIn("pukul 23.00", a)
+
+    def test_menagih_paling_banyak_tiga_kali(self):
+        self.n.pasang("tidur | pergi")
+        hasil = self.jalan("main game", 7200)
+        self.assertEqual(len(hasil), 3)
+        self.assertGreaterEqual(hasil[1][0] - hasil[0][0], 700)
+        self.assertIsNone(self.n.isi)
+
+    def test_masih_di_depan_laptop(self):
+        self.n.pasang("mandi | pergi")
+        self.assertEqual(self.jalan("ngoding", 590), [])
+        self.assertIn("masih saja", self.jalan("ngoding", 20)[0][1])
+
+    def test_ditepati_tidak_ditagih(self):
+        self.n.pasang("mandi | pergi")
+        for i in range(600):
+            self.jalan("ngoding", 1, diam=i)
+        self.assertEqual(self.jalan("main game", 100), [])
+        self.assertIsNone(self.n.isi)
+
+    def test_tidur_sebentar_lalu_balik_walau_dimatikan(self):
+        self.n.pasang("tidur | pergi")
+        self.jalan("browsing", 5)
+        self.kini += timedelta(minutes=40)
+        self.buku = Ingatan(self.buku.berkas, jam=lambda: self.kini)          # laptopnya dimatikan lalu dinyalakan lagi
+        self.n = Niat(self.buku, jam=lambda: self.kini)
+        self.assertIn("40 menit pergi", self.jalan("browsing", 5)[0][1])
+        self.n.pasang("tidur | pergi")
+        self.kini += timedelta(hours=7)
+        self.assertEqual(self.jalan("main game", 60), [])
+
+    def test_kerja_batal_dan_isian_aneh(self):
+        self.n.pasang("lanjut skripsi | kerja")
+        self.assertEqual(self.jalan("menulis", 1200), [])
+        self.assertIn("scroll medsos", self.jalan("scroll medsos", 40)[0][1])
+        self.assertTrue(self.n.pasang("batal"))
+        self.assertEqual(self.jalan("main game", 1200), [])
+        self.assertFalse(self.n.pasang("terbang | entah"))
+
+
+class LaguUji(unittest.TestCase):
+    def test_lagu_bawaan_lengkap(self):
+        with mock.patch.object(lagu, "PRIBADI", Path("tidak-ada")):
+            ada = lagu.daftar()
+        self.assertEqual(len(ada), 3)
+        for d in ada:
+            audio, lama = lagu.siapkan(d)
+            self.assertEqual(audio[:4], b"RIFF")
+            self.assertGreater(lama, d["selesai"])
+            waktu = [x[0] for x in d["lirik"]] + [d["selesai"]]
+            self.assertEqual(waktu, sorted(waktu))
+
+    def test_folder_pribadi_didahulukan_dan_tidak_masuk_git(self):
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "Lagu_Santai (acoustic) [abc123].mp3").write_bytes((lagu.BAWAAN / "ramen-jam-dua.mp3").read_bytes())
+            (Path(t) / "catatan.txt").write_text("x")
+            with mock.patch.object(lagu, "PRIBADI", Path(t)):
+                ada = lagu.daftar()
+            self.assertEqual([d["judul"] for d in ada], ["Lagu Santai"])
+            self.assertAlmostEqual(lagu.siapkan(ada[0], 5)[1], 5, places=1)
+        self.assertIn("lagu-pribadi/", (AKAR / ".gitignore").read_text("utf-8").splitlines())
+
+    def test_memilih(self):
+        ada = [{"judul": x} for x in ("Hujan Sore", "Kopi Dingin", "Bulan")]
+        self.assertEqual(lagu.pilih(ada, cari="yang kopi dong")["judul"], "Kopi Dingin")
+        self.assertEqual(lagu.pilih(ada, ["Bulan", "Hujan Sore"])["judul"], "Kopi Dingin")
+        self.assertEqual(lagu.pilih(ada, ["Bulan", "Kopi Dingin", "Hujan Sore"])["judul"], "Hujan Sore")
+        self.assertIsNone(lagu.pilih([]))
+
+
+class LirikUji(unittest.TestCase):
+    def test_lirik_mengikuti_lagu_dan_mulut_diam_saat_hanya_gitar(self):
+        gerak = mock.Mock(nama="senyum")
+        lagunya = {"jenis": "ucap", "kalimat": "♪ Uji ♪", "lagu": {"lirik": [[2, "あ", "satu"], [4, "い", "dua"]], "selesai": 6, "kuat": 3}}
+        p = mock.Mock(kini=lagunya, antre=[], berakhir=False, bisu_sampai=0, balon=("", "", ""), berbunyi=True, gerak=gerak, mik="")
+        hasil = []
+        for posisi in (1, 2.5, 5, 7):
+            p.pemutar = mock.Mock(posisi=posisi, habis=False)
+            pojok.Pojok.obrolan(p, 100.)
+            hasil.append((p.balon[0], p.jeda_vokal))
+        self.assertEqual(hasil, [("♪ Uji ♪", True), ("♪ satu", False), ("♪ dua", False), ("♪ Uji ♪", True)])
+        self.assertEqual(p.kuat, 3)
+
+
+class MenyanyiUji(unittest.IsolatedAsyncioTestCase):
+    async def test_menyanyi_lalu_malu_dan_bisa_dipotong(self):
+        t = Tsumii({**baca_setelan(), "suara_elevenlabs": ""})
+        t.buku.simpan, keluar = lambda: None, []
+        async def siarkan(d):
+            keluar.append(d)
+        t.siarkan = siarkan
+        with mock.patch.object(lagu, "siapkan", return_value=(b"RIFF", .01)):
+            self.assertTrue(t.mulai_nyanyi())
+            self.assertFalse(t.mulai_nyanyi())          # satu lagu saja sekaligus
+            await t.tugas
+            self.assertEqual([d["jenis"] for d in keluar], ["ucap", "ucap", "selesai"])
+            self.assertIn("lirik", keluar[0]["lagu"])
+            self.assertIn(keluar[1]["kalimat"], [x[1] for x in SERUAN["nyanyi"]])
+        keluar.clear()
+        with mock.patch.object(lagu, "siapkan", return_value=(b"RIFF", 60)):
+            t.mulai_nyanyi()
+            await asyncio.sleep(.2)
+            await t.potong()
+            await asyncio.sleep(.05)
+        self.assertEqual([d["jenis"] for d in keluar], ["ucap", "diam"])
+        t.turuti("[senyum] いいわよ。 || Boleh.\n@nyanyi ramen\n@niat tidur | pergi", "Dia berkata: nyanyi dong")
+        self.assertEqual((t.mau_nyanyi, t.niat.isi["teks"]), ("ramen", "tidur"))
 
 
 if __name__ == "__main__":

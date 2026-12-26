@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 HARI = ("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 BARIS_PERINTAH = re.compile(r"(?m)^[ \t]*@.*(?:\n|$)")
-PERINTAH = re.compile(r"(?m)^[ \t]*@(ingat|lupa|pengingat|fokus)\b[ \t]*(.*)$", re.I)
+PERINTAH = re.compile(r"(?m)^[ \t]*@(ingat|lupa|pengingat|fokus|niat|nyanyi)\b[ \t]*(.*)$", re.I)
 PEKA = re.compile(r"password|kata sandi|\b(?:sandi|pin|otp|token|api key|cvv)\b|\d[\d .-]{7,}\d", re.I)
 MINTA_DIINGATKAN = re.compile(r"\b(?:ingetin|ingatin|ingatkan|remind)\b", re.I)
 
@@ -55,10 +55,11 @@ class Ingatan:
     TERBANYAK = 60          # catatan; yang paling lama gugur lebih dulu
     ULANG = 5               # menit sebelum pengingat yang tidak ditanggapi diulang
     KALI = 3                # paling banyak disebut sekian kali
+    OBROLAN = 40            # baris obrolan terakhir yang dibawa ke sesi Claude berikutnya
 
     def __init__(self, berkas, jam=datetime.now):
         self.berkas, self.jam = berkas, jam
-        self.d = {"nomor": 0, "catatan": [], "pengingat": [], "obrolan": [], "terakhir": ""}
+        self.d = {"nomor": 0, "catatan": [], "pengingat": [], "obrolan": [], "terakhir": "", "niat": None}
         try:
             self.d.update(json.loads(berkas.read_text("utf-8")))
         except FileNotFoundError:
@@ -101,7 +102,7 @@ class Ingatan:
         if re.search(r"\bsemua", teks, re.I):
             if not re.search(r"\blupa\w*\b.*\bsemua", ucapan, re.I):
                 return False
-            self.d.update(catatan=[], obrolan=[])
+            self.d.update(catatan=[], obrolan=[], niat=None)
         else:
             dicari = _kata(teks)
             nilai = lambda c: len(dicari & _kata(c["teks"])) / max(1, len(dicari))
@@ -160,7 +161,7 @@ class Ingatan:
 
     # --- untuk Claude
     def obrolan(self, *baris):
-        self.d["obrolan"] = [*self.d["obrolan"], *(b[:400] for b in baris)][-12:]
+        self.d["obrolan"] = [*self.d["obrolan"], *(f"{self.jam():%d/%m %H.%M} {b[:400]}" for b in baris)][-self.OBROLAN:]
         self.d["terakhir"] = self.jam().isoformat(timespec="minutes")
         self.simpan()
 
@@ -171,6 +172,8 @@ class Ingatan:
         if self.d["pengingat"]:
             bagian.append("<pengingat_terpasang>\n" + "\n".join(f"- {p['teks']}: {p['kapan'][:16].replace('T', ' ')}" for p in self.d["pengingat"])
                           + "\n</pengingat_terpasang>")
+        if n := self.d.get("niat"):
+            bagian.append(f"<niat>Dia bilang mau {n['teks']}, pada {n['kapan'][:16].replace('T', ' ')}.</niat>")
         if self.d["obrolan"]:
             bagian.append(f"<obrolan_sebelumnya terakhir=\"{self.d['terakhir'].replace('T', ' ')}\">\n" + "\n".join(self.d["obrolan"]) + "\n</obrolan_sebelumnya>")
         return "\n".join(bagian)

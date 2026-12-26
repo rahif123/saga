@@ -42,6 +42,8 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | Klik kanan, lalu **Dengarkan aku**, atau `Ctrl+Alt+T` di mana pun | Mengobrol lewat suara |
 | Bilang atau tulis "lihat layarku" | Dia melihat jendela yang sedang terbuka, lalu mengomentari atau membantu |
 | "ingetin aku makan jam 7 malam" | Dia mengingatkan, dan mengomel sampai tiga kali kalau diabaikan |
+| "aku mau tidur", "lanjut skripsi dulu" | Dia mengingatnya. Kalau kamu malah main game: "katanya mau tidur?" |
+| "nyanyi dong", atau klik kanan, **Nyanyi dong** | Dia menyanyi. Klik dia sekali untuk menghentikannya |
 | "temenin aku ngerjain laporan 25 menit" | Mode fokus: dia diam, kecuali kamu kabur ke hiburan |
 | Klik kanan, lalu **Ingatan dan pengingat** | Melihat dan menghapus semua yang dia ingat |
 | Klik kanan, lalu **Jadi chibi** atau **Jadi ukuran penuh** | Mengganti bentuk badannya |
@@ -85,7 +87,11 @@ Ingin melihat tampilannya saja? Buka `http://127.0.0.1:8765/?demo`. Dialog demo 
 
 ### Mengajak bicara lebih dulu
 
-Tsumii menyambung obrolan yang berhenti dan membuka topik baru sendiri, sekitar tiap 2,5 menit. Kalau tidak dijawab, dia makin jarang memulai (sampai sekitar 20 menit sekali). Dia diam saat kamu di aplikasi chat atau rapat, membuka jendela rahasia, atau tidak menyentuh laptop. Atur lewat `jeda_inisiatif_detik`; nilai `0` mematikannya.
+Tsumii tidak menunggu ditanggapi. Kira-kira tiap 2,5 menit dia melakukan sesuatu sendiri: bercerita, menggumamkan pikirannya, bertanya, atau menyanyi. Kalau empat kali tidak dijawab, jaraknya menjadi sekitar 5 menit. Dia diam saat kamu di aplikasi chat atau rapat, membuka jendela rahasia, atau tidak menyentuh laptop. Atur lewat `jeda_inisiatif_detik`; nilai `0` mematikannya.
+
+**Menagih janji.** "Aku mau tidur" dicatat Claude sebagai `@niat tidur | pergi`, lalu `saga/niat.py` yang menentukan kapan itu dilanggar: malah membuka hiburan, balik lagi setelah pergi sebentar, atau 10 menit kemudian masih di depan laptop. Tagihannya paling banyak tiga kali, dan tetap teringat walau laptopnya sempat dimatikan. Dalam uji, 21 dari 21 ucapan (termasuk yang mengecoh, seperti "aku nggak mau tidur") ditangani dengan benar.
+
+**Menyanyi.** Tiga lagu akustik di `web/lagu` orisinal: lirik, melodi, dan petikan gitarnya ditulis untuk proyek ini di [`alat/buat_lagu.py`](alat/buat_lagu.py). VOICEVOX menyanyikan melodinya, lalu warna suaranya digeser ke suara Kanon dengan vocoder WORLD. Kalau kamu mengisi folder `lagu-pribadi`, yang diputar hanya isi folder itu (90 detik pertama, atur lewat `detik_lagu`); folder itu tidak ikut ke Git. Selagi mik menyala dia menyanyi lebih pelan, tetapi musik yang terus berbunyi tetap bisa menenggelamkan suaramu saat menyela.
 
 ### Subtitle
 
@@ -101,7 +107,7 @@ Dipakai berurutan; yang tidak tersedia dilewati.
 
 Kalau AivisSpeech butuh lebih dari 5 detik per kalimat, ia mungkin memakai grafis bawaan. Pilih kinerja tinggi untuk `run.exe` di Setelan Windows > Tampilan > Grafis.
 
-Kredit suara: AivisSpeech: 花音.
+Kredit suara: AivisSpeech: 花音. Lagu: VOICEVOX:四国めたん, VOICEVOX:波音リツ.
 
 ## Privasi
 

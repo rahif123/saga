@@ -207,18 +207,31 @@ def potret(aplikasi_tambahan=(), kata_tambahan=(), sabar=1.5):
     return wadah.getvalue(), ""
 
 
-# Bahan pembuka obrolan. Claude yang merangkai kalimatnya, sesuai watak dan isi obrolan sejauh ini.
-PEMBUKA = (
-    "Tanyakan satu hal yang membuatmu penasaran tentang yang sedang dia kerjakan.",
-    "Tanyakan kabarnya atau harinya, tapi gengsi mengakui kamu ingin tahu.",
-    "Ceritakan kejadian kecil dan lucu dari kehidupanmu sebagai penghuni laptop.",
-    "Ajak dia main tebak-tebakan singkat, satu soal saja.",
-    "Lempar pendapatmu yang keras kepala soal makanan, musik, atau anime, lalu tanya pendapatnya.",
-    "Sambung hal yang pernah dia ceritakan di obrolan ini. Kalau belum ada, tanyakan hobinya.",
-    "Kamu bosan. Cari perhatiannya sambil pura-pura tidak butuh.",
-    "Beri dia tantangan kecil yang sehat, misalnya meregangkan badan atau minum.",
-    "Tanyakan pilihan konyol: dua hal, dia harus pilih satu.",
-)
+NYANYI = "nyanyi"       # alasan khusus: bukan bahan untuk Claude, melainkan aba-aba untuk menyanyi
+
+# Yang dia lakukan sendiri saat sepi. Claude yang merangkai kalimatnya, sesuai watak dan isi obrolan sejauh ini.
+ACARA = ("cerita", "cerita", "cerita", "pikiran", "pikiran", "tanya", "tanya", NYANYI)
+BAHAN = {
+    "cerita": (
+        "kursor yang ngambek karena digoyang-goyang terus", "New Folder (7) yang krisis identitas",
+        "tab browser yang seminggu tidak ditutup dan mulai merasa punya rumah di sana", "berkas final_fix_banget_v3 yang sombong",
+        "Recycle Bin yang tahu semua gosip", "baterai yang mendadak dramatis tiap tinggal sepuluh persen",
+        "kamu nyasar ke System32 dan ketemu penjaganya yang galak", "pembaruan Windows yang datang seperti tamu tak diundang",
+        "mimpi anehmu semalam", "kamu mencoba masak telur di atas prosesor", "kipas laptop yang nyanyinya fals",
+        "kamu main petak umpet dengan antivirus", "WiFi yang kabur dari rumah lalu pulang sendiri",
+        "kamu mencoba kerja paruh waktu jadi ikon di desktop", "tombol Caps Lock yang bicaranya selalu teriak",
+        "fakta hewan yang aneh tapi sungguh benar, lalu kesimpulanmu yang konyol",
+        "fakta makanan yang aneh tapi sungguh benar, lalu kesimpulanmu yang konyol"),
+    "pikiran": (
+        "Gumamkan pendapatmu yang keras kepala soal makanan, musik, atau anime.", "Keluhkan satu hal sepele tentang hidup di laptop.",
+        "Komentari kegiatannya sekarang, seperti teman yang duduk di sebelahnya.", "Ceritakan rencana kecilmu hari ini yang tidak penting.",
+        "Pamerkan sesuatu yang baru kamu pelajari, lalu pura-pura itu biasa saja.", "Kamu bosan. Bilang begitu dengan cara yang lucu."),
+    "tanya": (
+        "Tanyakan satu hal yang membuatmu penasaran tentang yang sedang dia kerjakan.",
+        "Tanyakan kabarnya atau harinya, tapi gengsi mengakui kamu ingin tahu.",
+        "Sambung hal yang pernah dia ceritakan, dari ingatanmu atau obrolan tadi.", "Beri dia satu tebak-tebakan singkat.",
+        "Tanyakan pilihan konyol: dua hal, dia harus pilih satu.", "Beri dia tantangan kecil yang sehat, misalnya meregangkan badan atau minum."),
+}
 
 
 class Fokus:
@@ -261,13 +274,13 @@ class Pengamat:
     KERJA = {"ngoding", "berkarya", "menulis"}
 
     LANJUTAN = 40           # detik hening sebelum menyambung obrolan yang baru berjalan
-    SURUT = 3               # makin sering tidak dijawab, makin jarang membuka obrolan (paling jauh 2^3 kali)
+    SANTAI_DULU = 4         # sesudah sekian kali tidak dijawab, jaraknya dua kali lipat; dia tetap bicara
 
     def __init__(self, jeda=240, jam=time.monotonic, inisiatif=0):
         self.jeda, self.jam, self.inisiatif = jeda, jam, inisiatif
         self.tak_dijawab = 0
         self.menyambung = False
-        self.pembuka = []
+        self.acara, self.bahan = [], {}
         self.riwayat = deque(maxlen=5)      # (kegiatan, menit), hanya di memori
         self.tunggu = inisiatif
         self.hening_sejak = jam()
@@ -280,7 +293,7 @@ class Pengamat:
     def catat_bicara(self):
         self.terakhir_bicara = self.hening_sejak = self.jam()
         self.tunggu = (self.LANJUTAN if self.menyambung else
-                       self.inisiatif * 2 ** min(self.tak_dijawab, self.SURUT) * random.uniform(.8, 1.2))
+                       self.inisiatif * (2 if self.tak_dijawab > self.SANTAI_DULU else 1) * random.uniform(.7, 1.3))
 
     def catat_dijawab(self):
         """Dia mengajak bicara: obrolan hangat lagi, jadi boleh disambung sekali."""
@@ -295,22 +308,39 @@ class Pengamat:
         return self._kejadian(akt, diam, pukul) or self._buka_obrolan(akt, diam)
 
     def _buka_obrolan(self, akt, diam):
-        """Mengajak bicara lebih dulu, tanpa menunggu ada kejadian."""
-        if (not self.inisiatif or diam > 120 or akt.rahasia or akt.kategori == "ngobrol"
+        """Bicara atau menyanyi sendiri, tanpa menunggu ada kejadian atau jawaban."""
+        if (not self.inisiatif or diam > 300 or akt.rahasia or akt.kategori == "ngobrol"
                 or self.jam() - self.hening_sejak < self.tunggu):
             return None
         if self.menyambung:
             self.menyambung = False
             alasan = "Obrolan kalian baru berhenti. Sambung topik tadi dengan hal baru, atau tanya balik satu hal."
         else:
-            if not self.pembuka:
-                self.pembuka = random.sample(PEMBUKA, len(PEMBUKA))
-            alasan = (f"{self._keadaan()} Tidak ada yang menyuruhmu bicara; kamu sendiri yang ingin. Putuskan sendiri "
-                      "apa yang ada di pikiranmu sekarang, dari keadaan tadi atau suasana hatimu. "
-                      f"Kalau buntu: {self.pembuka.pop()}")
+            alasan = self._acara(akt.kategori)
         self.tak_dijawab += 1
         self.catat_bicara()
         return alasan
+
+    def _ambil(self, kantong, isi):
+        """Ambil satu secara acak; tidak ada yang berulang sebelum semuanya kebagian."""
+        if not self.bahan.get(kantong):
+            self.bahan[kantong] = random.sample(isi, len(isi))
+        return self.bahan[kantong].pop()
+
+    def _acara(self, kategori):
+        jenis = self._ambil("acara", ACARA)
+        if jenis == NYANYI and kategori in ("nonton", "musik"):
+            jenis = "cerita"            # jangan menyanyi di atas suara lain
+        if jenis == NYANYI:
+            return NYANYI
+        bahan = self._ambil(jenis, BAHAN[jenis])
+        if jenis == "cerita":
+            return (f"{self._keadaan()} Kamu tiba-tiba ingin bercerita. Bahannya: {bahan}. Buka seperti teman yang mendadak ingat sesuatu "
+                    "(semacam \"eh, kamu tahu nggak sih?\", tapi ganti-ganti), lalu ceritakan sampai tuntas dalam 3 sampai 5 baris: ada kejadian "
+                    "yang spesifik, belokan yang tidak terduga, dan akhir yang lucu. Jangan ditutup dengan pertanyaan.")
+        if jenis == "pikiran":
+            return f"{self._keadaan()} Kamu bicara sendiri saja, tidak perlu dijawab. {bahan} Jangan ditutup dengan pertanyaan."
+        return f"{self._keadaan()} Tidak ada yang menyuruhmu bicara; kamu sendiri yang ingin. {bahan}"
 
     def _keadaan(self):
         """Yang disadari Tsumii: lama hening dan urutan kegiatan pengguna."""

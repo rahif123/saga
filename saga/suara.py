@@ -35,6 +35,8 @@ SERUAN = {
     "goda": [("もう、しつこい！", "Iih, usil banget!", "kesal"), ("つつかないでってば！", "Dibilang jangan dicolek-colek!", "kesal"),
              ("ふん、もう知らない！", "Hmph, terserah deh!", "kesal")],
     "pusing": [("目が、回る……。", "Kepalaku... muter-muter...", "khawatir"), ("投げないでよ、ばか！", "Jangan dilempar, dong!", "kesal")],
+    "nyanyi": [("な、なによ、聴いてたの？", "A-apa? Kamu dengerin?!", "malu"), ("べ、別に練習してたわけじゃないから。", "B-bukannya aku latihan, ya.", "malu"),
+               ("ふふん、うまいでしょ。", "Hehe. Bagus, kan?", "senyum")],
     "jatuh": [("きゃっ！", "Kyaa!", "kaget"), ("ちょっと、動かさないで！", "Hei, jendelanya jangan digeser!", "kesal")],
 }
 

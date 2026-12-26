@@ -13,9 +13,10 @@ from datetime import datetime
 
 from aiohttp import WSMsgType, web
 
-from . import awal, harian, pantau
+from . import awal, harian, lagu, pantau
 from .ingatan import HARI, MINTA_DIINGATKAN, Ingatan, tanpa_perintah, usulan
 from .mesin import ikat_umur
+from .niat import Niat
 from .otak import AKAR, Otak, OtakGagal, baris_jadi, bingkai_layar, urai
 from .suara import SERUAN, Suara, baca_env, kalimat_jadi
 
@@ -45,6 +46,10 @@ class Tsumii:
         self.otak = Otak(setelan["model"], setelan["nama_pengguna"], setelan["nama_karakter"],
                          setelan["bahasa_suara"], self.buku)
         self.fokus = None
+        self.niat = Niat(self.buku)
+        self.dinyanyikan = []   # judul, yang terbaru di depan
+        self.mau_nyanyi = None  # judul yang diminta dalam obrolan yang sedang berjalan
+        self.baru_nyanyi = ""
         self.suara = Suara(setelan)
         self.pengamat = pantau.Pengamat(setelan["jeda_komentar_detik"], inisiatif=setelan["jeda_inisiatif_detik"])
         self.klien = set()
@@ -157,19 +162,54 @@ class Tsumii:
 
     async def tersentuh(self, apa):
         """Reaksi seketika dari rekaman, tanpa Claude. Dia baru membahasnya kalau kalian mengobrol sesudahnya."""
-        if apa not in SERUAN:
+        if apa not in DISENTUH:
             return
         self.sentuhan = [*self.sentuhan, apa][-20:]
         self.pengamat.hening_sejak = time.monotonic()
         if self.didengar or self.tugas and not self.tugas.done() or time.monotonic() - self.seruan_pada < 3:
             return
         self.seruan_pada = time.monotonic()
+        await self.seru(apa)
+
+    async def seru(self, apa):
         ada = self.suara.seruan.get(self.suara.sumber, {}).get(apa) or [(*x, None) for x in SERUAN[apa]]
         ucapan, subtitle, ekspresi, mp3 = random.choice([x for x in ada if x[1] != self.seruan_lalu] or ada)
         self.seruan_lalu, self.nomor = subtitle, self.nomor + 1
         await self.siarkan({"jenis": "ucap", "id": self.nomor, "ekspresi": ekspresi, "kalimat": subtitle, "akhir": False,
                             "asli": ucapan if self.s["bahasa_suara"] == "ja" else None, "audio": base64.b64encode(mp3).decode() if mp3 else None})
         await self.siarkan({"jenis": "selesai", "id": self.nomor})
+
+    async def nyanyi(self, cari=""):
+        """Satu lagu, lalu malu-malu. Tanpa Claude; pengguna yang bicara langsung menghentikannya."""
+        dipilih = await asyncio.to_thread(lambda: lagu.pilih(lagu.daftar(), self.dinyanyikan, cari))
+        if not dipilih:
+            return
+        judul = dipilih["judul"]
+        self.dinyanyikan = [judul, *(x for x in self.dinyanyikan if x != judul)]
+        try:
+            keras = lagu.LIRIH if self.telinga and self.telinga.returncode is None else lagu.KERAS
+            audio, lama = await asyncio.to_thread(lagu.siapkan, dipilih, self.s["detik_lagu"], keras)
+        except Exception as e:          # berkas milik pengguna bisa saja rusak
+            print(f"[lagu] {type(e).__name__}: {e}")
+            return
+        self.nomor += 1
+        await self.siarkan({"jenis": "ucap", "id": self.nomor, "ekspresi": "senyum", "kalimat": f"♪ {judul} ♪", "akhir": False, "asli": None,
+                            "audio": base64.b64encode(audio).decode(), "lagu": {"kuat": lagu.KERAS / keras, "lirik": dipilih.get("lirik", []), "selesai": dipilih.get("selesai", lama)}})
+        self.baru_nyanyi = judul
+        self.buku.obrolan(f"Kejadian: kamu menyanyikan lagu \"{judul}\".")
+        await asyncio.sleep(lama + .5)
+        await self.seru("nyanyi")
+        self.pengamat.catat_bicara()
+
+    def mulai_nyanyi(self, cari="", diminta=False):
+        """Mulai menyanyi bila tidak ada yang sedang bicara; permintaan pengguna boleh memotong."""
+        sibuk = self.tugas and not self.tugas.done()
+        if (sibuk or self.didengar) and not diminta:
+            return False
+        if sibuk:
+            self.tugas.cancel()
+        self.tugas = asyncio.create_task(self.nyanyi(cari))
+        return True
 
     def rangkum(self, diminta=False):
         """Ceritakan kegiatan hari ini. Angkanya dihitung program; Claude hanya merangkai kalimatnya."""
@@ -201,6 +241,10 @@ class Tsumii:
                 elif re.match(r"berhenti|selesai|stop", isi, re.I) and self.fokus:
                     self.mulai_fokus(0)
                     kabar.append("Mode fokus dihentikan")
+            elif perintah == "niat":
+                self.niat.pasang(isi)
+            elif perintah == "nyanyi":
+                self.mau_nyanyi = isi
         if MINTA_DIINGATKAN.search(pesan) and not diingatkan and "?" not in teks:
             kabar.append("Pengingatnya belum tercatat. Sebutkan jamnya, misalnya: ingetin aku makan jam 7 malam.")
         return ". ".join(kabar)
@@ -223,8 +267,12 @@ class Tsumii:
             hitung = ", ".join(f"{DISENTUH[x]} {self.sentuhan.count(x)} kali" for x in dict.fromkeys(self.sentuhan))
             pesan += f"\n(Sejak obrolan terakhir, dia sempat {hitung}. Singgung hanya kalau pas.)"
             self.sentuhan = []
+        if self.baru_nyanyi:
+            pesan += f"\n(Barusan kamu menyanyikan lagu \"{self.baru_nyanyi}\".)"
+            self.baru_nyanyi = ""
         if bergumam and harian.MINTA.search(pesan):
             pesan += f"\n(Catatan program: {self.harian.untuk_otak()} Pakai angkanya persis.{self.s['bahasa_suara'] == 'ja' and SEBUT_JEPANG or ''})"
+        self.mau_nyanyi = None
         layar = bingkai_layar(self.aktivitas if self.memantau else None,
                               int(self.pengamat.lama() / 60), f"{datetime.now():%H:%M, tanggal %Y-%m-%d} ({HARI[datetime.now().weekday()]})")
         self.nomor += 1
@@ -304,6 +352,8 @@ class Tsumii:
             self.pengamat.catat_bicara()
             if sesudah:
                 sesudah()
+            if self.mau_nyanyi is not None:
+                await self.nyanyi(self.mau_nyanyi)
         except OtakGagal as e:
             if cadangan:            # pengingat tetap harus sampai walau Claude sedang tidak bisa dihubungi
                 print(f"[otak] {e}")
@@ -349,6 +399,10 @@ class Tsumii:
                 f"<kejadian>Dia sedang dalam mode fokus{kerja}, sisa {f.sisa()} menit, tapi malah {self.aktivitas.kategori} di "
                 f"{self.aktivitas.program}. Tegur singkat supaya dia kembali.</kejadian>"):
             f.sudah_ditegur()
+        if self.memantau and self.aktivitas and not f and not self.didengar and (
+                a := self.niat.amati(self.aktivitas.kategori, pantau.lama_diam())):
+            self.mulai_bicara(f"<kejadian>{a}</kejadian>", sesudah=self.niat.ditagih)
+            return
         if not f and self.harian.waktunya(self.s["jam_rangkuman"]) and pantau.lama_diam() < 60 and not (
                 self.aktivitas and self.aktivitas.kategori == "main game"):
             self.rangkum()
@@ -389,7 +443,9 @@ class Tsumii:
             if self.aktivitas:
                 self.harian.catat(self.aktivitas.kategori, pantau.lama_diam(), lama)
             await self.siarkan(self.status())
-            if alasan and not self.fokus:
+            if alasan == pantau.NYANYI and not self.fokus:
+                self.mulai_nyanyi()
+            elif alasan and not self.fokus:
                 self.mulai_bicara(f"<kejadian>{alasan}</kejadian>")
 
 
@@ -447,6 +503,8 @@ async def ws_masuk(req):
                 await saga.tersentuh(d.get("apa"))
             elif jenis == "rangkuman":
                 saga.rangkum(diminta=True)
+            elif jenis == "nyanyi":
+                saga.mulai_nyanyi(diminta=True)
             elif jenis == "potong":
                 await saga.potong()
             elif jenis == "telinga":

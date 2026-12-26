@@ -25,6 +25,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from . import awal, chibi, jendela
 from .badan import AKAR, EKSPRESI, TITIK, halus, jepit
+from .lagu import PRIBADI
 from .otak import JEPANG
 from .pantau import lama_diam
 from .sentuh import Sentuhan
@@ -284,7 +285,7 @@ def gambar_lapis(ukuran, badan, teks="", asli="", dekor="", tampak=None, kepala=
 class Pemutar:
     def __init__(self):
         self.alat = None
-        self.keras = 0.0
+        self.keras = self.posisi = 0.0      # posisi: detik yang sudah diputar
         self.habis = True
 
     def putar(self, data):
@@ -297,6 +298,7 @@ class Pemutar:
             while i < len(bunyi):
                 potong = bunyi[i:i + perlu]
                 i += perlu
+                self.posisi = i / LAJU
                 contoh = potong[::16]
                 self.keras = math.sqrt(sum(x * x for x in contoh) / max(1, len(contoh))) / 32768
                 perlu = yield potong
@@ -314,7 +316,7 @@ class Pemutar:
         if self.alat:
             self.alat.close()
             self.alat = None
-        self.keras, self.habis = 0.0, True
+        self.keras, self.posisi, self.habis = 0.0, 0.0, True
 
 
 # --- sambungan ke server -----------------------------------------------------
@@ -479,7 +481,8 @@ class Pojok:
         self.mik_gagal = self.berbunyi = False
         self.terdengar = ""
         self.kotak = self.buku = self.kanvas = self.lembar = None
-        self.menu_buka = False
+        self.menu_buka = self.jeda_vokal = False
+        self.kuat = 1                   # mulut tetap terbuka lebar walau dia menyanyi pelan
         self.seret = None
         self.lalu = self.cek = time.perf_counter()
         self.sentuhan, self.elus_lalu = Sentuhan(), 0.0
@@ -670,6 +673,8 @@ class Pojok:
         m.add_command(label=f"Hentikan fokus (sisa {self.fokus} menit)" if self.fokus else "Temani fokus 25 menit",
                       command=lambda: self.s.kirim(jenis="fokus", menit=0 if self.fokus else 25))
         m.add_command(label="Rangkuman hari ini", command=lambda: self.s.kirim(jenis="rangkuman"))
+        m.add_command(label="Nyanyi dong", command=lambda: self.s.kirim(jenis="nyanyi"))
+        m.add_command(label="Folder lagu pribadi", command=self.buka_lagu)
         m.add_command(label="Ingatan dan pengingat", command=lambda: self.s.kirim(jenis="ingatan"))
         m.add_separator()
         m.add_command(label="Lanjutkan pantauan" if not self.memantau else "Jeda pantauan", command=self.alih_pantau)
@@ -855,6 +860,10 @@ class Pojok:
             self.gerak.ekspresi("khawatir")
             self.balon, self.balon_sampai = (d.get("teks", ""), "", "khawatir"), time.perf_counter() + 6
 
+    def buka_lagu(self):
+        PRIBADI.mkdir(exist_ok=True)
+        os.startfile(PRIBADI)
+
     def kabar_mik(self, keadaan, mb=None):
         if keadaan == "senyap":
             if not self.kini:
@@ -890,6 +899,14 @@ class Pojok:
                     print(f"[pojok] suara tidak bisa diputar: {type(e).__name__}: {e}")
                 self.pemutar.henti()
                 self.bisu_sampai = t + .9 + len(teks) * .055
+        if self.kini and self.kini.get("lagu"):         # lirik berjalan mengikuti lagunya
+            lirik = [*self.kini["lagu"]["lirik"], [self.kini["lagu"]["selesai"], "", ""]]
+            kini = next((x for x, y in zip(lirik, lirik[1:]) if x[0] <= self.pemutar.posisi < y[0]), None)
+            self.balon = (f"♪ {kini[2]}", kini[1], self.gerak.nama) if kini else (self.kini["kalimat"], "", self.gerak.nama)
+            self.jeda_vokal = len(lirik) > 1 and not kini       # selagi hanya gitar, mulutnya diam
+            self.kuat = self.kini["lagu"].get("kuat", 1)
+        else:
+            self.jeda_vokal, self.kuat = False, 1
         if self.berakhir and self.kini is None and t > self.balon_sampai and self.balon[0]:
             self.balon = ("", "", "")
             self.gerak.ekspresi("netral")
@@ -949,7 +966,7 @@ class Pojok:
         self.gerak.pandang = (jepit((m.x - mx) / (self.area[2] * .3), -1, 1), jepit((m.y - my) / (self.area[3] * .4), -1, 1))
         if not self.seret:
             self.gerak.tarik *= math.exp(-dt * 6)
-        g, tuju = self.gerak, jepit((self.pemutar.keras - .012) * 5.5, 0, 1)
+        g, tuju = self.gerak, 0 if self.jeda_vokal else jepit((self.pemutar.keras * self.kuat - .012) * 5.5, 0, 1)
         g.mulut += (tuju - g.mulut) * (.6 if tuju > g.mulut else .35)
         pose = g.langkah(dt)
         letak = None
