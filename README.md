@@ -49,8 +49,9 @@ Klik dua kali `jalankan.bat`; Tsumii muncul di pojok layar tanpa jendela, sepert
 | Klik kanan, lalu **Jadi chibi** atau **Jadi ukuran penuh** | Mengganti bentuk badannya |
 | Klik kanan, lalu **Diam di tempat** | Menghentikan chibi yang keluyuran; selama sesi fokus dia duduk sendiri |
 | Seret chibi, lalu lepaskan | Mengangkat dan menjatuhkannya; dia akan protes. Dilempar kencang, dia pusing |
-| Usap kepalanya dengan kursor | Dia tersipu |
-| Klik berkali-kali | Dia ngambek dan lari menjauh |
+| Usap kepalanya dengan kursor | Dia tersipu, membuang muka, atau menyandar; kalau masih sebal, dia menolak dulu |
+| Dekati saat dia mengintip | Dia buru-buru sembunyi lagi, atau keluar menyambut kalau sedang senang |
+| Klik berkali-kali | Dia ngambek: lari, bersembunyi, atau menghentak-hentakkan kaki |
 | Bicara saat dia sedang bicara (mik menyala) | Dia berhenti dan mendengarkan |
 | "rangkuman hari ini", atau tunggu jam 9 malam | Dia menceritakan berapa lama kamu ngoding, menonton, dan seterusnya |
 | Klik kanan, lalu **Nyala saat laptop dinyalakan** | Dia bangun sendiri setiap kamu masuk Windows |
@@ -73,6 +74,12 @@ Dia memiringkan kepala saat menangkap suaramu. Mik selalu mati saat Tsumii baru 
 
 **Jendela jadi tempat bermain.** Tsumii kecil bisa melompat ke tepi atas jendela yang tidak dimaksimalkan, berjalan di atasnya, dan duduk dengan kaki menjuntai. Geser jendelanya pelan, dia ikut; sentak atau tutup, dia jatuh. Yang dibaca hanya letak dan urutan jendela.
 
+![Tsumii mengintip dari balik taskbar dan jendela, bergelantungan, membaca, minum teh, mendengarkan musik, dan tertidur di meja](media/ulah.png)
+
+**Punya kesibukan sendiri.** Kalau tidak diajak bicara, dia membaca, minum teh, mendengarkan musik, bermain dengan boneka kucingnya, atau memanjat tepi layar. Dia juga bersembunyi di balik taskbar, tepi layar, atau jendela, lalu mengintip. Bagian yang tertutup memang tidak digambar, jadi tetap tembus klik. Ditinggal lebih dari semenit, dia mencari pojok yang nyaman, dan bisa tertidur di meja kecilnya.
+
+**Ingat diperlakukan bagaimana.** Elusan membuatnya senang; colekan dan lemparan membuatnya sebal. Suasana hati itu mengubah kelakuannya (menghampiri atau menghindari kursormu) dan nada bicaranya, bertahan walau dimatikan, dan mereda dalam kira-kira setengah jam.
+
 **Rangkuman harian dihitung kode.** Program menjumlahkan lama tiap jenis kegiatan; Claude hanya merangkai kalimatnya, jadi angkanya tidak dikarang. Waktunya diatur lewat `jam_rangkuman`; nilai `0` mematikannya.
 
 **Melihat hanya saat diminta.** Sehari-hari Tsumii cuma tahu nama program dan judul jendela. Kalau kamu menyuruhnya melihat layar, satu potret jendela terdepan dikirim ke Claude; jendela lain tidak ikut, gambarnya tidak disimpan ke disk, dan aplikasi yang dirahasiakan ditolak.
@@ -91,7 +98,7 @@ Tsumii tidak menunggu ditanggapi. Kira-kira tiap 2,5 menit dia melakukan sesuatu
 
 **Menagih janji.** "Aku mau tidur" dicatat Claude sebagai `@niat tidur | pergi`, lalu `saga/niat.py` yang menentukan kapan itu dilanggar: malah membuka hiburan, balik lagi setelah pergi sebentar, atau 10 menit kemudian masih di depan laptop. Tagihannya paling banyak tiga kali, dan tetap teringat walau laptopnya sempat dimatikan. Dalam uji, 21 dari 21 ucapan (termasuk yang mengecoh, seperti "aku nggak mau tidur") ditangani dengan benar.
 
-**Menyanyi.** Tiga lagu akustik di `web/lagu` orisinal: lirik, melodi, dan petikan gitarnya ditulis untuk proyek ini di [`alat/buat_lagu.py`](alat/buat_lagu.py). VOICEVOX menyanyikan melodinya, lalu warna suaranya digeser ke suara Kanon dengan vocoder WORLD. Kalau kamu mengisi folder `lagu-pribadi`, yang diputar hanya isi folder itu (90 detik pertama, atur lewat `detik_lagu`); folder itu tidak ikut ke Git. Lirik berjalannya bisa ditambahkan lewat berkas `.json` bernama sama. Selagi mik menyala dia menyanyi lebih pelan, tetapi musik yang terus berbunyi tetap bisa menenggelamkan suaramu saat menyela.
+**Menyanyi.** Tiga lagu akustik di `web/lagu` orisinal: lirik, melodi, dan petikan gitarnya ditulis untuk proyek ini di [`alat/buat_lagu.py`](alat/buat_lagu.py). VOICEVOX menyanyikan melodinya, lalu [Seed-VC](https://github.com/Plachtaa/seed-vc) mengganti penyanyinya menjadi suara Kanon dengan nada dan tempo yang sama. Kalau kamu mengisi folder `lagu-pribadi`, yang diputar hanya isi folder itu (90 detik pertama, atur lewat `detik_lagu`); folder itu tidak ikut ke Git. Lirik berjalannya bisa ditambahkan lewat berkas `.json` bernama sama. Selagi mik menyala dia menyanyi lebih pelan, tetapi musik yang terus berbunyi tetap bisa menenggelamkan suaramu saat menyela.
 
 ### Subtitle
 
@@ -102,7 +109,7 @@ Terjemahannya tampil di balon di atas kepala Tsumii. Pada tampilan `"jendela"`, 
 Dipakai berurutan; yang tidak tersedia dilewati.
 
 1. **ElevenLabs**: isi `ELEVENLABS_API_KEY` di `.env` dan `suara_elevenlabs` di `setelan.json`.
-2. **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech-Engine)**, berjalan di laptop tanpa jatah. Pasang mesinnya beserta suara [花音](https://hub.aivis-project.com/aivm-models/a670e6b8-0852-45b2-8704-1bc9862f2fe6). Tsumii menyalakannya saat jatah ElevenLabs menipis dan mematikannya saat ditutup. Suara dan letaknya diatur lewat `suara_aivis` dan `aivis_exe`.
+2. **[AivisSpeech](https://github.com/Aivis-Project/AivisSpeech-Engine)**, berjalan di laptop tanpa jatah. Pasang mesinnya beserta suara [花音](https://hub.aivis-project.com/aivm-models/a670e6b8-0852-45b2-8704-1bc9862f2fe6). Tsumii menyalakannya saat jatah ElevenLabs menipis dan mematikannya saat ditutup. Kalau mesinnya mati mendadak, dia menyalakannya lagi dan menunggu, supaya suaranya tidak berganti orang di tengah obrolan. Mesinnya butuh sekitar 30 detik untuk menyala; sapaan pertamanya memakai rekaman. Suara dan letaknya diatur lewat `suara_aivis` dan `aivis_exe`.
 3. **Microsoft Edge**, tanpa pemasangan.
 
 Kalau AivisSpeech butuh lebih dari 5 detik per kalimat, ia mungkin memakai grafis bawaan. Pilih kinerja tinggi untuk `run.exe` di Setelan Windows > Tampilan > Grafis.

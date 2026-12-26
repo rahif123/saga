@@ -1,10 +1,11 @@
 """Lagu akustik Tsumii: lirik, melodi, dan petikan gitarnya orisinal, ditulis untuk proyek ini.
 
-    pip install pyworld
-    python -m alat.buat_lagu        # perlu mesin VOICEVOX dan AivisSpeech terpasang
+    python -m alat.buat_lagu --mentah FOLDER    # VOICEVOX menyanyi, AivisSpeech merekam contoh suara Kanon
+    # di folder Seed-VC (https://github.com/Plachtaa/seed-vc), untuk tiap lagu:
+    python inference.py --source FOLDER/LAGU.wav --target FOLDER/kanon.wav --output FOLDER/jadi --f0-condition True --diffusion-steps 40
+    python -m alat.buat_lagu --suara FOLDER/jadi    # dicampur dengan gitar, hasilnya web/lagu/
 
-VOICEVOX menyanyikan melodinya, lalu warna suaranya diganti dengan suara Kanon (AivisSpeech) memakai WORLD: tinggi nada dan
-temponya dari nyanyian, bunyi vokalnya dari ucapan Kanon. Gitarnya senar tiruan Karplus-Strong. Hasilnya web/lagu/.
+Seed-VC mengganti suara penyanyinya menjadi suara Kanon, dengan nada dan tempo yang sama. Gitarnya senar tiruan Karplus-Strong.
 """
 import asyncio
 import io
@@ -16,15 +17,16 @@ from pathlib import Path
 
 import aiohttp
 import av
+import miniaudio
 import numpy as np
-import pyworld as pw
 
 from saga.mesin import Aivis, ikat_umur
 
 KELUAR = Path(__file__).resolve().parent.parent / "web" / "lagu"
-R, P, FPS = 24000, 5., 93.75
+R, FPS = 24000, 93.75
 # VOICEVOX: 波音リツ (melodi) dan 四国めたん (suara). Jangan diganti sembarangan: aturan sebagian suara lain (misalnya もち子さん) melarang dipakai di karya audio.
 MELODI, PENYANYI = 6000, 3002
+CONTOH = (("おはよう。今日はいい天気ね、少しだけ外を歩かない？", "senyum"), ("別にあなたのためじゃないけど、温かいお茶を入れてあげたわ。", "netral"), ("ねえ、昨日の夜はちゃんと眠れたの？", "khawatir"))
 KORD = {"C": "x32010", "G": "320003", "Am": "x02210", "Em": "022000", "F": "133211", "D": "xx0232", "Bm": "x24432", "D/F#": "2x0232"}
 SENAR = (40, 45, 50, 55, 59, 64)
 
@@ -64,65 +66,6 @@ def baca(isi):
     with wave.open(io.BytesIO(isi)) as w:
         x, laju = np.frombuffer(w.readframes(-1), "<i2").reshape(-1, w.getnchannels())[:, 0] / 32768., w.getframerate()
     return x if laju == R else np.interp(np.arange(int(len(x) * R / laju)) * laju / R, np.arange(len(x)), x)
-
-
-# --- suara
-def urai(x):
-    f, t = pw.harvest(x, R, f0_floor=120, f0_ceil=1100, frame_period=P)
-    f = pw.stonemask(x, f, t, R)
-    return f, pw.cheaptrick(x, f, t, R, f0_floor=71.), pw.d4c(x, f, t, R)
-
-
-def kepstrum(sp):
-    frek, m = np.linspace(0, R / 2, sp.shape[1]), np.linspace(0, 2595 * np.log10(1 + 8000 / 700), 34)
-    hz = 700 * (10 ** (m / 2595) - 1)
-    saringan = np.array([np.interp(frek, hz[i:i + 3], [0, 1, 0], 0, 0) for i in range(32)])
-    c = np.log(sp @ saringan.T + 1e-9) @ np.cos(np.pi * np.outer(np.arange(14), np.arange(32) + .5) / 32).T
-    c[:, 0] *= .6
-    return (c - c.mean(0)) / c.std(0)
-
-
-def jajarkan(a, b):
-    """Untuk tiap bingkai nyanyian a, bingkai ucapan b yang bunyinya sama (dynamic time warping)."""
-    d = np.sqrt(((a[:, None] - b[None]) ** 2).sum(-1))
-    n, m = d.shape
-    total, asal = np.full((n, m), 1e18), np.zeros((n, m), "i1")
-    total[0, :3] = d[0, :3]
-    for i in range(1, n):
-        c = np.stack([total[i - 1], np.r_[1e18, total[i - 1, :-1]], np.r_[1e18, 1e18, total[i - 1, :-2]] + 1])
-        asal[i], total[i] = c.argmin(0), c.min(0) + d[i]
-    p = np.zeros(n, int)
-    p[-1] = m - 1 - np.argmin(total[-1, ::-1][:4])
-    for i in range(n - 1, 0, -1):
-        p[i - 1] = p[i] - asal[i, p[i]]
-    return p
-
-
-def ganti_suara(nyanyi, ucapan):
-    """Nyanyian dengan warna suara dari ucapan. Konsonan tak bersuara dibiarkan dari nyanyian supaya liriknya jelas."""
-    keras = np.flatnonzero(np.abs(ucapan) > .01)
-    ucapan = ucapan[max(0, keras[0] - 600):keras[-1] + 1200]
-    ucapan = ucapan * np.sqrt((nyanyi ** 2).mean() / (ucapan ** 2).mean())
-    f, sa, aa = urai(nyanyi)
-    _, sb, ab = urai(ucapan)
-    daya = sa.sum(1)
-    isi = np.flatnonzero(daya > daya.max() * 1e-5)
-    s, t = isi[0], isi[-1] + 1
-    p = np.convolve(np.pad(jajarkan(kepstrum(sa[s:t]), kepstrum(sb)), 4, "edge"), np.hanning(11)[1:-1] / np.hanning(11).sum(), "valid")
-    p = p.clip(0, len(sb) - 1)
-    lo = p.astype(int)
-    hi, w = np.minimum(lo + 1, len(sb) - 1), (p - lo)[:, None]
-    log = lambda x: np.log(x + 1e-12)
-    baru, desis = log(sa), aa.copy()
-    kanon = log(sb[lo]) * (1 - w) + log(sb[hi]) * w
-    kanon += (log(sa[s:t]).mean(1) - kanon.mean(1))[:, None]
-    vokal = np.convolve((f > 0).astype(float), np.ones(7) / 7, "same")[s:t, None]
-    baru[s:t] = log(sa[s:t]) * (1 - .7 * vokal) + kanon * .7 * vokal
-    desis[s:t] = np.minimum(aa[s:t], ab[lo] * .5 + aa[s:t] * .5)
-    sp = np.exp(baru)
-    imbang = np.sqrt((sa.sum(1) + 1e-12) / (sp.sum(1) + 1e-12))
-    sp *= (np.convolve(imbang, np.ones(5) / 5, "same") ** 2)[:, None]       # keras-lembutnya mengikuti nyanyian
-    return pw.synthesize(f, np.ascontiguousarray(sp), np.ascontiguousarray(desis.clip(1e-4, 1)), R, P)
 
 
 # --- gitar
@@ -189,29 +132,31 @@ def tulis_mp3(berkas, x):
         w.mux(a.encode(None))
 
 
-def susun(nama, isi, suara):
-    acak, ketuk = np.random.default_rng(len(nama)), 60 / isi["tempo"]
-    kord = isi["kord"].split()
-    musik = gitar(kord, isi["birama"], ketuk, acak)
-    vokal, waktu = np.zeros_like(musik), []
-    awal = 4 * isi["birama"] * ketuk                    # empat birama pembuka
-    for i, ((jepang, indonesia, _), (nyanyi, ucapan)) in enumerate(zip(isi["lirik"], suara)):
-        t = awal + i * isi["baris"] * isi["birama"] * ketuk
-        x = ganti_suara(nyanyi, ucapan)
-        j = int((t - 12 / FPS) * R)
-        vokal[j:j + len(x)] += x[:len(vokal) - j]
-        waktu.append([round(t, 2), jepang.rstrip("。"), indonesia])
+def susunan(isi):
+    """(detik per ketuk, detik mulai tiap baris, detik nyanyiannya berakhir)."""
+    ketuk = 60 / isi["tempo"]
+    baris = [(4 + i * isi["baris"]) * isi["birama"] * ketuk for i in range(len(isi["lirik"]) + 1)]     # empat birama pembuka
+    return ketuk, baris[:-1], baris[-1]
+
+
+def campur(nama, isi, vokal):
+    """vokal dimulai setengah detik sebelum baris pertama."""
+    acak, (ketuk, mulai, akhir) = np.random.default_rng(len(nama)), susunan(isi)
+    musik = gitar(isi["kord"].split(), isi["birama"], ketuk, acak)
+    jalur, i = np.zeros_like(musik), int((mulai[0] - .5) * R)
+    jalur[i:i + len(vokal)] = vokal[:len(jalur) - i]
     rms = lambda x: np.sqrt((x[np.abs(x) > .01 * np.abs(x).max()] ** 2).mean())
-    campur = ruang(vokal / rms(vokal), acak, .2) + .4 * ruang(musik / rms(musik), acak, .15)
-    akhir = awal + len(isi["lirik"]) * isi["baris"] * isi["birama"] * ketuk
-    campur = np.tanh(campur / np.percentile(np.abs(campur), 99.8) * .85)
-    campur[-R:] *= np.linspace(1, 0, R)
+    jadi = ruang(jalur / rms(jalur), acak, .2) + .4 * ruang(musik / rms(musik), acak, .15)
+    jadi = np.tanh(jadi / np.percentile(np.abs(jadi), 99.8) * .85)
+    jadi[-R:] *= np.linspace(1, 0, R)
     berkas = nama.lower().replace(" ", "-") + ".mp3"
-    tulis_mp3(KELUAR / berkas, campur)
-    return {"judul": nama, "berkas": berkas, "lirik": waktu, "selesai": round(akhir, 2)}, vokal
+    tulis_mp3(KELUAR / berkas, jadi)
+    return {"judul": nama, "berkas": berkas, "lirik": [[round(t, 2), jepang.rstrip("。"), indonesia] for t, (jepang, indonesia, _) in zip(mulai, isi["lirik"])],
+            "selesai": round(akhir, 2)}
 
 
-async def rekam(isi, sesi, aivis):
+async def rekam(isi, sesi):
+    """Tiap baris dinyanyikan VOICEVOX; 12 bingkai pertamanya hening."""
     async def minta(jalur, data):
         async with sesi.post(jalur, json=data) as r:
             if r.status != 200:
@@ -219,7 +164,7 @@ async def rekam(isi, sesi, aivis):
             return await r.read()
 
     hasil = []
-    for jepang, _, not_ in isi["lirik"]:
+    for _, _, not_ in isi["lirik"]:
         nada, sisa = [{"key": None, "frame_length": 12, "lyric": ""}], 0.
         for suku, kunci, *k in (x.split("/") for x in not_.split()):
             pas = float(k[0] if k else .5) * 60 / isi["tempo"] * FPS + sisa
@@ -228,37 +173,60 @@ async def rekam(isi, sesi, aivis):
         nada.append({"key": None, "frame_length": 30, "lyric": ""})
         q = json.loads(await minta(f"/sing_frame_audio_query?speaker={MELODI}", {"notes": nada}))
         q["outputSamplingRate"] = R
-        nyanyi = baca(await minta(f"/frame_synthesis?speaker={PENYANYI}", q))
-        q = json.loads(await aivis._minta("POST", "/audio_query", 20, params={"text": jepang, "speaker": aivis.gaya}))
-        q.update(speedScale=.8, outputStereo=False)     # diucapkan pelan supaya tiap bunyinya utuh
-        hasil.append((nyanyi, baca(await aivis._minta("POST", "/synthesis", 20, params={"speaker": aivis.gaya}, json=q))))
+        hasil.append(baca(await minta(f"/frame_synthesis?speaker={PENYANYI}", q)))
     return hasil
 
 
-async def main():
-    from concurrent.futures import ProcessPoolExecutor
+def tulis_wav(berkas, x):
+    with wave.open(str(berkas), "wb") as w:
+        w.setparams((1, 2, R, 0, "NONE", ""))
+        w.writeframes((x / np.abs(x).max() * .8 * 32767).astype("<i2").tobytes())
+
+
+async def mentah(folder):
+    folder.mkdir(parents=True, exist_ok=True)
     exe = next((Path(os.environ["LOCALAPPDATA"]) / "voicevox-engine").rglob("run.exe"))
     mesin = await asyncio.create_subprocess_exec(str(exe), "--host", "127.0.0.1", "--port", "50121", cwd=exe.parent,
                                                  stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL, creationflags=0x08000000)
-    job, aivis = ikat_umur(mesin.pid), Aivis("花音")        # noqa: F841  (job menjaga mesin ikut mati)
-    KELUAR.mkdir(exist_ok=True)
+    job = ikat_umur(mesin.pid)                          # noqa: F841  (menjaga mesin ikut mati)
     async with aiohttp.ClientSession("http://127.0.0.1:50121") as sesi:
-        if not await aivis.nyalakan():
-            sys.exit("AivisSpeech atau suara 花音 belum terpasang")
         for _ in range(100):
             try:
                 await (await sesi.get("/version")).read()
                 break
             except aiohttp.ClientError:
                 await asyncio.sleep(.5)
-        suara = {n: await rekam(i, sesi, aivis) for n, i in LAGU.items()}
+        for nama, isi in LAGU.items():
+            _, mulai, akhir = susunan(isi)
+            jalur = np.zeros(int((akhir - mulai[0] + 3.5) * R))
+            for t, x in zip(mulai, await rekam(isi, sesi)):
+                i = int((t - mulai[0] + .5 - 12 / FPS) * R)
+                jalur[i:i + len(x)] += x[:len(jalur) - i]
+            tulis_wav(folder / (nama.lower().replace(" ", "-") + ".wav"), jalur)
+    mesin.terminate()                                   # kedua mesin tidak muat bersamaan di kartu grafis kecil
+    await mesin.wait()
+    aivis = Aivis("花音", alamat="http://127.0.0.1:10112")      # bukan pintu milik Tsumii, supaya suaranya tidak terganggu
+    if not await aivis.nyalakan():
+        sys.exit("AivisSpeech atau suara 花音 belum terpasang")
+    contoh = [np.r_[baca(await aivis.ucapkan(teks, raut)), np.zeros(R // 4)] for teks, raut in CONTOH]
     await aivis.tutup()
-    with ProcessPoolExecutor(3) as kolam:
-        jadi = list(kolam.map(susun, LAGU, LAGU.values(), suara.values()))
-    (KELUAR / "lagu.json").write_text(json.dumps([d for d, _ in jadi], ensure_ascii=False, indent=1), "utf-8")
-    if "--vokal" in sys.argv:                           # vokal tanpa gitar, untuk diperiksa
-        np.savez(sys.argv[sys.argv.index("--vokal") + 1], **{d["judul"]: v for d, v in jadi})
+    tulis_wav(folder / "kanon.wav", np.concatenate(contoh))
+
+
+def main():
+    perintah, folder = (sys.argv[1:] + ["", ""])[:2]
+    if perintah == "--mentah" and folder:
+        return asyncio.run(mentah(Path(folder)))
+    if perintah != "--suara" or not folder:
+        sys.exit(__doc__)
+    KELUAR.mkdir(exist_ok=True)
+    daftar = []
+    for nama, isi in LAGU.items():
+        berkas = next(Path(folder).glob(f"*{nama.lower().replace(' ', '-')}*.wav"))
+        vokal = np.array(miniaudio.decode_file(str(berkas), nchannels=1, sample_rate=R, output_format=miniaudio.SampleFormat.FLOAT32).samples)
+        daftar.append(campur(nama, isi, vokal))
+    (KELUAR / "lagu.json").write_text(json.dumps(daftar, ensure_ascii=False, indent=1), "utf-8")
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
